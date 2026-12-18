@@ -8,7 +8,7 @@
   POST /api/stop                  close the game / stop a download
 Binds to 127.0.0.1 only.
 """
-import json, os, shutil, subprocess, sys, threading, time
+import functools, json, os, shutil, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,7 +20,7 @@ import paths as PTH            # noqa: E402
 from config import Config      # noqa: E402
 from lang import t as _        # noqa: E402
 from play import Play          # noqa: E402
-from remote import RemoteError, Server   # noqa: E402
+from remote import RemoteError, connect   # noqa: E402
 
 VERSION = '0.1.0'
 PORT = int(os.environ.get('OOC_PORT') or 8078)
@@ -44,14 +44,26 @@ PLAY = Play(CFG, log)
 
 def state():
     return {'version': VERSION, 'config': CFG.all(), 'languages': D.entries(), 'texts': D.mapping(CFG.get('lang')),
-            'clients': [{'version': c['version'], 'route': c['route']} for c in IST.installed()], 'play': PLAY.state()}
+            'clients': [{'version': c['version'], 'route': c['route']} for c in IST.installed()], 'play': PLAY.state(),
+            'resolutions': IST.RESOLUTIONS, 'screen': screen_size()}
 
 
 def server_info(b):
-    s = Server(str(b.get('address') or ''))
-    info = s.info()
-    return {'address': s.address, 'base': s.base, 'info': info, 'saves': s.saves(),
+    s, info = connect(str(b.get('address') or ''))
+    return {'address': s.base, 'typed': str(b.get('address') or ''), 'base': s.base, 'info': info, 'saves': s.saves(),
             'installed': bool(IST.find(info.get('client_version') or ''))}
+
+
+@functools.lru_cache(maxsize=1)
+def screen_size():
+    """The main screen's resolution (Windows; the OpenOrbit panel's screen_size) or None."""
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        u.SetProcessDPIAware()
+        return [u.GetSystemMetrics(0), u.GetSystemMetrics(1)]
+    except Exception:
+        return None
 
 
 def api(path, b):
@@ -64,7 +76,7 @@ def api(path, b):
         return server_info(b)
     if path == '/api/play':
         PLAY.start(str(b.get('address') or ''), str(b.get('save') or ''), str(b.get('password') or ''))
-        addr = str(b.get('address') or '')
+        addr = str(b.get('typed') or b.get('address') or '')
         servers = CFG.get('servers')
         if not any(x['address'] == addr for x in servers):
             servers.append({'address': addr, 'name': ''})

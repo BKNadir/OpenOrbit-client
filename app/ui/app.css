@@ -30,6 +30,13 @@ button:disabled { opacity: .5; cursor: default; }
 .status.error { border-left-color: var(--bad); }
 .bar { height: 6px; background: #0b1019; border-radius: 3px; overflow: hidden; margin-top: 8px; }
 .bar > div { height: 100%; background: var(--accent); }
-.err { color: var(--bad); }
+.err { color: var(--bad); white-space: pre-line; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 label.f { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.stack { display: grid; gap: 14px; }
+label.f { text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+label.f > * { text-transform: none; letter-spacing: 0; font-size: 14px; }
+.seg { display: inline-flex; padding: 3px; border-radius: 8px; background: #0b1019; border: 1px solid var(--line); gap: 2px; flex-wrap: wrap; width: fit-content; }
+.seg button { background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 5px; }
+.seg button:hover { color: var(--text); }
+.seg button.on { background: #1d3550; color: #fff; box-shadow: inset 0 0 0 1px #3a6ea5; }

@@ -22,6 +22,21 @@ from remote import RemoteError, Server
 PLUGINS = os.path.join(PTH.DATA, 'plugins')
 
 
+def local_server(host):
+    """Is the server on this computer (a loopback address, or one of this computer's own addresses)?"""
+    import ipaddress, socket
+    try:
+        if host == 'localhost' or ipaddress.ip_address(host).is_loopback:
+            return True
+    except ValueError:
+        pass
+    try:
+        mine = {a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None)}
+        return bool(mine & {a[4][0] for a in socket.getaddrinfo(host, None)})
+    except OSError:
+        return False
+
+
 class Play:
     def __init__(self, cfg, log=print):
         self.cfg, self.log = cfg, log
@@ -122,12 +137,16 @@ class Play:
                     self.log('play: BepInEx could not be installed; the game starts without the fixes')
             relay = Relay(server, log=self.log)
             busy = relay.busy()
-            if busy:
+            if busy and local_server(server.host):
+                relay = None                 # the server runs on this computer: the game talks to its web login and ports directly
+                self.log('play: the server is on this computer, no relay')
+            elif busy:
                 raise RelayError(_('Local ports in use: %s (close the OpenOrbit panel or another client).', ', '.join(map(str, busy))))
             self._set(step=_('Opening the save on the server'))
             out = server.join(save, password)
             session = out['session']
-            relay.start()
+            if relay:
+                relay.start()
             os.makedirs(PTH.LOGS, exist_ok=True)
             log_file = os.path.join(PTH.LOGS, 'client.log')
             cmd, env = IST.command(self.cfg.all(), folder, log_file, session=session)

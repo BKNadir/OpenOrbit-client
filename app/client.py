@@ -29,9 +29,15 @@ def folder(version):
 
 
 def installed():
-    """The valid client folders in data/clients, newest version first -> [check()]."""
-    out = []
-    for d in glob.glob(os.path.join(glob.escape(PTH.CLIENTS), 'DarkOrbit_Version*')):
+    """The valid client folders in data/clients (and in an OpenOrbit folder next to this one: its client is reused instead of
+    downloading the same version again), newest version first -> [check()]."""
+    out, seen = [], set()
+    pats = [os.path.join(glob.escape(PTH.CLIENTS), 'DarkOrbit_Version*'),
+            os.path.join(glob.escape(os.path.dirname(PTH.ROOT)), '*', 'DarkOrbit_Version*')]   # an OpenOrbit next to this one (vibecoding\OpenOrbit)
+    for d in (d for p in pats for d in glob.glob(p)):
+        if os.path.normcase(os.path.realpath(d)) in seen or 'client_downloading' in d:
+            continue
+        seen.add(os.path.normcase(os.path.realpath(d)))
         c = check(d)
         if c['valid']:
             out.append(c)

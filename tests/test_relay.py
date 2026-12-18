@@ -97,6 +97,15 @@ class Relaying(unittest.TestCase):
         with self.assertRaises(R.RemoteError):
             R.parse('')
 
+    def test_address_candidates(self):
+        self.assertEqual(R.candidates('localhost'), ['http://localhost:8443', 'https://localhost'])        # home: the gateway first
+        self.assertEqual(R.candidates('192.168.1.20'), ['http://192.168.1.20:8443', 'https://192.168.1.20'])
+        self.assertEqual(R.candidates('koinkoin.duckdns.org'), ['https://koinkoin.duckdns.org', 'http://koinkoin.duckdns.org:8443'])
+        self.assertEqual(R.candidates('host:9000'), ['https://host:9000'])
+        self.assertEqual(R.candidates('http://1.2.3.4:8443'), ['http://1.2.3.4:8443'])
+        with self.assertRaises(R.RemoteError):
+            R.connect('http://127.0.0.1:1')
+
     def test_web_login(self):
         req = Request('http://127.0.0.1:%d/links.php?a=1' % self.ports['web8090'], headers={'Cookie': 'PHPSESSID=z'})
         with OPENER.open(req, timeout=5) as r:

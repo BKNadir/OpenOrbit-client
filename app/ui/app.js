@@ -43,7 +43,7 @@ async function connect(address) {
 
 async function play(save) {
   const pw = document.getElementById('password');
-  try { S.state = await api('/api/play', { address: S.server.address, save, password: pw ? pw.value : '' }); S.error = null; }
+  try { S.state = await api('/api/play', { address: S.server.address, typed: S.server.typed, save, password: pw ? pw.value : '' }); S.error = null; }
   catch (e) { S.error = e.message; }
   render();
 }
@@ -107,18 +107,36 @@ function savesCard() {
     list.length ? h('div', { class: 'saves' }, ...list) : h('p', { class: 'muted' }, T('This server has no save.')));
 }
 
+const WINDOW_MODES = [['windowed', 'Window'], ['borderless', 'Borderless fullscreen'], ['fullscreen', 'Fullscreen']];
+
 function settingsCard() {
   const cfg = S.state.config;
-  const mode = h('select', { onchange: e => saveCfg({ window_mode: e.target.value }) },
-    ...[['windowed', T('Windowed')], ['fullscreen', T('Fullscreen')], ['borderless', T('Borderless window')]]
-      .map(([k, n]) => h('option', { value: k, selected: cfg.window_mode === k }, n)));
-  const w = h('input', { type: 'number', value: cfg.width, style: 'width:90px', onchange: e => saveCfg({ width: +e.target.value }) });
-  const ht = h('input', { type: 'number', value: cfg.height, style: 'width:90px', onchange: e => saveCfg({ height: +e.target.value }) });
-  const lang = h('select', { onchange: e => saveCfg({ lang: e.target.value }) },
+  const mode = h('div', { class: 'seg' }, ...WINDOW_MODES.map(([k, t]) =>
+    h('button', { class: cfg.window_mode === k ? 'on' : '', onclick: () => saveCfg({ window_mode: k }) }, T(t))));
+  const res = S.state.resolutions.map(([w, hh]) => `${w}x${hh}`);
+  const scr = S.state.screen ? `${S.state.screen[0]}x${S.state.screen[1]}` : null;
+  if (scr && !res.includes(scr)) res.push(scr);
+  const cur = `${cfg.width}x${cfg.height}`;
+  const custom = !res.includes(cur);
+  const wIn = h('input', { type: 'number', value: cfg.width, style: 'width:90px' });
+  const hIn = h('input', { type: 'number', value: cfg.height, style: 'width:90px' });
+  const cw = h('div', { class: 'row', style: custom ? '' : 'display:none' }, wIn, '×', hIn,
+    h('button', { class: 'ghost', onclick: () => saveCfg({ width: +wIn.value, height: +hIn.value }) }, T('Apply')));
+  const sel = h('select', { style: 'width:220px', onchange: e => {
+    if (e.target.value === 'custom') { cw.style.display = ''; return; }
+    const [w, hh] = e.target.value.split('x').map(Number); saveCfg({ width: w, height: hh });
+  } }, ...res.map(x => h('option', { value: x, selected: x === cur }, x + (x === scr ? '  (' + T('screen') + ')' : ''))),
+    h('option', { value: 'custom', selected: custom }, T('Custom…')));
+  const mon = h('select', { style: 'width:220px', onchange: e => saveCfg({ monitor: +e.target.value }) },
+    ...[0, 1, 2, 3, 4].map(i => h('option', { value: i, selected: cfg.monitor === i }, i ? T('Display {0}', i) : T('Default'))));
+  const lang = h('select', { style: 'width:220px', onchange: e => saveCfg({ lang: e.target.value }) },
     ...S.state.languages.map(l => h('option', { value: l.code, selected: cfg.lang === l.code }, l.name)));
   return h('div', { class: 'card' }, h('h2', null, T('Settings')),
-    h('div', { class: 'row' }, h('label', { class: 'f' }, T('Window mode'), mode), h('label', { class: 'f' }, T('Width'), w),
-      h('label', { class: 'f' }, T('Height'), ht), h('label', { class: 'f' }, T('Language'), lang)));
+    h('div', { class: 'stack' },
+      h('label', { class: 'f' }, T('Window mode'), mode),
+      h('label', { class: 'f' }, T('Resolution'), sel, cw),
+      h('label', { class: 'f' }, T('Monitor'), mon),
+      h('label', { class: 'f' }, T('Language'), lang)));
 }
 
 function clientsCard() {

@@ -36,6 +36,48 @@ def parse(address):
     return u.scheme, u.hostname, u.port or (443 if u.scheme == 'https' else 80)
 
 
+GATEWAY_PORT = 8443           # remote_gateway.py's default port (the panel's remote_port)
+
+
+def _local(host):
+    """localhost, a loopback or private address, or a name without a dot (a computer on the local network)."""
+    import ipaddress
+    if host == 'localhost' or '.' not in host and ':' not in host or host.endswith(('.local', '.lan', '.home')):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private or ip.is_link_local
+
+
+def candidates(address):
+    """The URLs tried for an address: as given when it has a scheme or a port; otherwise HTTPS (a reverse proxy in front of the
+    gateway), and the gateway's own port over plain HTTP: first for a local address (no proxy at home; on the server's own computer
+    443 is the game's payment listener), last for the others."""
+    a = (address or '').strip()
+    scheme, host, port = parse(a)
+    explicit = '://' in a or urlsplit('https://' + a).port is not None
+    if explicit:
+        return [a if '://' in a else '%s://%s' % (scheme, a)]
+    h = '[%s]' % host if ':' in host else host
+    direct, proxied = 'http://%s:%d' % (h, GATEWAY_PORT), 'https://%s' % h
+    return [direct, proxied] if _local(host) else [proxied, direct]
+
+
+def connect(address):
+    """-> (Server, info) for the first candidate URL that answers as an OpenOrbit server; RemoteError with every attempt otherwise."""
+    errors = []
+    for url in candidates(address):
+        s = Server(url)
+        try:
+            return s, s.info()
+        except RemoteError as e:
+            errors.append('%s : %s' % (s.base, e) if s.base not in str(e) else str(e))
+    raise RemoteError(_('No OpenOrbit server answered at this address. Is Remote access on in the server\'s panel (Client page) and the '
+                        'game started?') + '\n' + '\n'.join(errors))
+
+
 class Server:
     def __init__(self, address):
         self.address = address
