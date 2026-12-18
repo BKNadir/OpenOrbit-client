@@ -6,7 +6,7 @@ sides, binary and continuation frames, ping/pong and close. A client masks its f
 """
 import base64, hashlib, os, socket, struct
 
-GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC11B65'
+GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'          # RFC 6455 1.3
 MAX_FRAME = 16 * 1024 * 1024          # larger frames are refused (the game's packets are a few KB)
 CONT, TEXT, BINARY, CLOSE, PING, PONG = 0x0, 0x1, 0x2, 0x8, 0x9, 0xA
 

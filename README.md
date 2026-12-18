@@ -29,7 +29,7 @@ domaine vers ce port. Le serveur démarre alors en mode multi-session.
   `lang.py` et `websocket.py` viennent du panneau et du serveur OpenOrbit (adaptés) ; `remote.py`, `relay.py`,
   `play.py`, `main.py`, `config.py` sont propres au client.
 - `data/` (non versionné) : réglages, clients installés, plugins, journaux, préfixes Wine.
-- `tests/` : `python -I tests/test_relay.py`.
+- `tests/` : `python -I -m unittest discover -s tests` (relais, API du serveur, réglages, versions installées, une partie de bout en bout).
 
 ## Licence
 Le code repris d'OpenOrbit garde sa licence MIT (`LICENSE`, © Kaan UMAY).
