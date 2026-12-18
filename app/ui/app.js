@@ -1,0 +1,144 @@
+'use strict';
+// OpenOrbit client UI: servers, the server's saves, play, installed client versions, display settings.
+let S = { state: null, server: null, busy: false, error: null };
+
+function T(text, ...args) {
+  const m = (S.state && S.state.texts) || {};
+  let s = m[text] || text;
+  args.forEach((a, i) => { s = s.split('{' + i + '}').join(a); });
+  return s;
+}
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'class') e.className = v;
+    else if (k === 'value') e.value = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c.nodeType ? c : String(c));
+  return e;
+}
+
+async function api(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const out = await r.json();
+  if (!r.ok) throw new Error(out.error || ('HTTP ' + r.status));
+  return out;
+}
+
+async function refresh() {
+  try { S.state = await api('/api/state'); } catch (e) { return; }
+  render();
+}
+
+async function connect(address) {
+  S.busy = true; S.error = null; render();
+  try { S.server = await api('/api/server', { address }); }
+  catch (e) { S.error = e.message; S.server = null; }
+  S.busy = false; render();
+}
+
+async function play(save) {
+  const pw = document.getElementById('password');
+  try { S.state = await api('/api/play', { address: S.server.address, save, password: pw ? pw.value : '' }); S.error = null; }
+  catch (e) { S.error = e.message; }
+  render();
+}
+
+async function saveCfg(values) {
+  try { S.state = await api('/api/config', values); } catch (e) { S.error = e.message; }
+  render();
+}
+
+function mb(n) { return (n / 1048576).toFixed(0) + ' Mo'; }
+
+function statusCard(p) {
+  if (!p.running && !p.error) return null;
+  const kids = [h('h2', null, p.running ? T('Game') : T('Last attempt'))];
+  if (p.step) kids.push(h('div', null, p.step));
+  if (p.version) kids.push(h('div', { class: 'muted small' }, T('Game client {0}', p.version)));
+  const d = p.download;
+  if (p.running && d && d.running) {
+    const pct = d.total ? Math.floor(100 * d.claimed / d.total) : 0;
+    kids.push(h('div', { class: 'small muted' }, `${mb(d.claimed || 0)} / ${mb(d.total || 0)} (${pct} %)`),
+      h('div', { class: 'bar' }, h('div', { style: `width:${pct}%` })));
+  }
+  if (p.error) kids.push(h('div', { class: 'err' }, p.error));
+  if (p.running) kids.push(h('div', { class: 'row', style: 'margin-top:10px' },
+    h('button', { class: 'danger', onclick: () => api('/api/stop').then(refresh) }, p.playing ? T('Close the game') : T('Stop'))));
+  return h('div', { class: 'card status' + (p.error ? ' error' : '') }, ...kids);
+}
+
+function serverCard() {
+  const cfg = S.state.config;
+  const input = h('input', { class: 'addr', id: 'addr', placeholder: T('Server address (IP or domain name, without port)'),
+    value: (S.server && S.server.address) || cfg.last_server || '', onkeydown: e => { if (e.key === 'Enter') connect(input.value); } });
+  const chips = cfg.servers.map(s => h('span', { class: 'chip', onclick: () => { input.value = s.address; connect(s.address); } },
+    h('b', null, s.name || s.address),
+    h('button', { class: 'x', title: T('Remove'), onclick: e => { e.stopPropagation(); saveCfg({ servers: cfg.servers.filter(x => x.address !== s.address) }); } }, '×')));
+  return h('div', { class: 'card' }, h('h2', null, T('Server')),
+    h('div', { class: 'row' }, input, h('button', { onclick: () => connect(input.value), disabled: S.busy }, S.busy ? T('Connecting…') : T('Connect'))),
+    chips.length ? h('div', { class: 'row', style: 'margin-top:10px' }, ...chips) : null,
+    S.error ? h('div', { class: 'err', style: 'margin-top:8px' }, S.error) : null);
+}
+
+function savesCard() {
+  const sv = S.server;
+  if (!sv) return null;
+  const running = S.state.play.running;
+  const v = sv.info.client_version;
+  const head = h('div', { class: 'row' }, h('b', null, sv.info.name || sv.address),
+    h('span', { class: 'tag' }, sv.base),
+    h('span', { class: 'tag ' + (sv.installed ? 'ok' : 'warn') }, sv.installed ? T('Client {0} installed', v) : T('Client {0} will be downloaded', v)),
+    h('button', { class: 'ghost', onclick: () => connect(sv.address) }, T('Refresh')));
+  const pw = sv.info.password ? h('div', { class: 'row', style: 'margin-top:10px' },
+    h('input', { id: 'password', type: 'password', placeholder: T('Server password') })) : null;
+  const list = sv.saves.map(s => h('div', { class: 'save' },
+    h('div', { class: 'pilot' }, s.pilot),
+    h('div', { class: 'muted small' }, T('Level {0}', s.level) + ' · ' + s.company + (s.name && s.name !== s.id ? ' · ' + s.name : '')),
+    h('div', { class: 'row' },
+      s.main ? h('span', { class: 'tag warn' }, T('Played on the server')) : null,
+      s.open ? h('span', { class: 'tag ok' }, T('In game')) : null),
+    h('button', { disabled: running || s.main || s.open, onclick: () => play(s.id) }, T('Play'))));
+  return h('div', { class: 'card' }, h('h2', null, T('Saves on the server')), head, pw,
+    list.length ? h('div', { class: 'saves' }, ...list) : h('p', { class: 'muted' }, T('This server has no save.')));
+}
+
+function settingsCard() {
+  const cfg = S.state.config;
+  const mode = h('select', { onchange: e => saveCfg({ window_mode: e.target.value }) },
+    ...[['windowed', T('Windowed')], ['fullscreen', T('Fullscreen')], ['borderless', T('Borderless window')]]
+      .map(([k, n]) => h('option', { value: k, selected: cfg.window_mode === k }, n)));
+  const w = h('input', { type: 'number', value: cfg.width, style: 'width:90px', onchange: e => saveCfg({ width: +e.target.value }) });
+  const ht = h('input', { type: 'number', value: cfg.height, style: 'width:90px', onchange: e => saveCfg({ height: +e.target.value }) });
+  const lang = h('select', { onchange: e => saveCfg({ lang: e.target.value }) },
+    ...S.state.languages.map(l => h('option', { value: l.code, selected: cfg.lang === l.code }, l.name)));
+  return h('div', { class: 'card' }, h('h2', null, T('Settings')),
+    h('div', { class: 'row' }, h('label', { class: 'f' }, T('Window mode'), mode), h('label', { class: 'f' }, T('Width'), w),
+      h('label', { class: 'f' }, T('Height'), ht), h('label', { class: 'f' }, T('Language'), lang)));
+}
+
+function clientsCard() {
+  const c = S.state.clients;
+  return h('div', { class: 'card' }, h('h2', null, T('Installed game clients')),
+    c.length ? h('div', { class: 'row' }, ...c.map(x => h('span', { class: 'tag', title: x.route }, x.version)))
+      : h('p', { class: 'muted small' }, T('None yet: the version a server needs is downloaded when you play.')));
+}
+
+function render() {
+  if (!S.state) return;
+  document.getElementById('version').textContent = 'v' + S.state.version;
+  const app = document.getElementById('app');
+  const focus = document.activeElement && document.activeElement.id;
+  const keep = {};
+  for (const id of ['addr', 'password']) { const e = document.getElementById(id); if (e) keep[id] = e.value; }
+  app.replaceChildren(...[statusCard(S.state.play), serverCard(), savesCard(), h('div', { class: 'grid2' }, settingsCard(), clientsCard())].filter(Boolean));
+  for (const [id, v] of Object.entries(keep)) { const e = document.getElementById(id); if (e) e.value = v; }
+  if (focus) { const e = document.getElementById(focus); if (e) e.focus(); }
+}
+
+refresh();
+setInterval(() => { if (S.state && S.state.play.running) refresh(); }, 1000);

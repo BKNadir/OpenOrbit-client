@@ -1,0 +1,99 @@
+"""A server reached through its remote gateway (BKNadir/openorbit-patch server/remote_gateway.py).
+
+An address is an IP or a domain name, without a port: the server is always reached over HTTPS (port 443, usually a reverse proxy such
+as SWAG in front of the gateway). For tests or a local network, "http://host:port" or "host:port" are accepted too.
+"""
+import json, ssl
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+from lang import t as _
+
+PROTOCOL = 1                   # remote_gateway.PROTOCOL this client speaks
+TIMEOUT = 15
+
+
+class RemoteError(Exception):
+    """An error to show to the player."""
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def parse(address):
+    """'example.org' / 'https://example.org' / 'http://1.2.3.4:8443' -> (scheme, host, port)."""
+    a = (address or '').strip()
+    if not a:
+        raise RemoteError(_('The server address is empty.'))
+    if '://' not in a:
+        a = 'https://' + a
+    u = urlsplit(a)
+    if u.scheme not in ('http', 'https') or not u.hostname:
+        raise RemoteError(_('Invalid server address: %s', address))
+    return u.scheme, u.hostname, u.port or (443 if u.scheme == 'https' else 80)
+
+
+class Server:
+    def __init__(self, address):
+        self.address = address
+        self.scheme, self.host, self.port = parse(address)
+        self.tls = self.scheme == 'https'
+        default = 443 if self.tls else 80
+        self.base = '%s://%s%s' % (self.scheme, self.host if ':' not in self.host else '[%s]' % self.host,
+                                   '' if self.port == default else ':%d' % self.port)
+        handlers = [ProxyHandler({}), _NoRedirect]
+        if self.tls:
+            from urllib.request import HTTPSHandler
+            handlers.append(HTTPSHandler(context=ssl.create_default_context()))
+        self.opener = build_opener(*handlers)
+
+    def raw(self, method, path, data=None, headers=None, timeout=TIMEOUT):
+        """-> the response object (an HTTPError is returned as it is: the web login's redirects and errors go back unchanged)."""
+        req = Request(self.base + path, data=data, headers=headers or {}, method=method)
+        try:
+            return self.opener.open(req, timeout=timeout)
+        except HTTPError as e:
+            return e
+
+    def call(self, path, body=None):
+        data = None if body is None else json.dumps(body).encode('utf8')
+        try:
+            r = self.raw('POST' if body is not None else 'GET', path, data, {'Content-Type': 'application/json'} if data else None)
+        except (URLError, OSError) as e:
+            raise RemoteError(_("Can't reach the server (%s): %s", self.base, getattr(e, 'reason', e)))
+        with r:
+            code, content = r.status if hasattr(r, 'status') else r.code, r.read()
+        try:
+            out = json.loads(content.decode('utf8') or '{}')
+        except ValueError:
+            raise RemoteError(_('This is not an OpenOrbit server (%s, HTTP %s).', self.base, code))
+        if code != 200:
+            raise RemoteError(out.get('message') or _('Server error (HTTP %s).', code))
+        return out
+
+    def info(self):
+        out = self.call('/api/info')
+        if out.get('protocol') != PROTOCOL:
+            raise RemoteError(_('Incompatible server version (protocol %s, this client: %s).', out.get('protocol'), PROTOCOL))
+        return out
+
+    def saves(self):
+        return self.call('/api/saves')['saves']
+
+    def join(self, save, password=''):
+        return self.call('/api/join', {'save': save, 'password': password})
+
+    def leave(self, session):
+        return self.call('/api/leave', {'session': session})
+
+    def plugin(self):
+        """The server's client plugin (bytes) or None if it has none."""
+        try:
+            r = self.raw('GET', '/api/plugin', timeout=60)
+        except (URLError, OSError) as e:
+            raise RemoteError(_("Can't reach the server: %s", getattr(e, 'reason', e)))
+        with r:
+            return r.read() if (r.status if hasattr(r, 'status') else r.code) == 200 else None
