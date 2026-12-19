@@ -126,12 +126,13 @@ class Playing(unittest.TestCase):
 
     def test_a_play(self):
         p, srv, launched, st = self.run_play()
-        self.assertTrue(st['playing'])
+        self.assertTrue(st['playing'] and st['menus'])                  # the game menus while the save is joined
         self.assertEqual(launched, [('/games/DarkOrbit_Version1.1.120', 'S' * 24)])     # the server's version, its session
         self.assertEqual(srv.calls, [('join', 'mdluffy'), ('leave', 'S' * 24)])        # the save is released when the game closes
         r = FakeRelay.made[-1]
         self.assertTrue(r.started and r.stopped)
-        self.assertFalse(p.state()['running'])
+        self.assertFalse(p.state()['running'] or p.state()['menus'])
+        self.assertIsNone(p.game)
 
     def test_busy_ports(self):
         p, srv, launched, st = self.run_play(busy=[8081])            # a remote server and the local ports taken: no play
@@ -161,6 +162,88 @@ class Api(unittest.TestCase):
         self.assertIsNone(M.api('/api/nope', {}))
         with self.assertRaises(RemoteError):
             M.api('/api/server', {'address': 'http://127.0.0.1:1'})
+
+
+class Menus(unittest.TestCase):
+    """The in-game menus (menus.py): the server's /menus/ passed through with the joined save's session and the client's language, the
+    game images from the client folder, nothing when no save is played."""
+    @classmethod
+    def setUpClass(cls):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import menus as MN, remote
+
+        class Gateway(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.answer(None)
+
+            def do_POST(self):
+                self.answer(self.rfile.read(int(self.headers['Content-Length'])).decode())
+
+            def answer(self, body):
+                if self.path.startswith('/menus/api/'):
+                    data, kind = json.dumps({'path': self.path, 'session': self.headers.get('X-Session'), 'lang': self.headers.get('X-Lang'),
+                                             'body': body}).encode(), 'application/json'
+                else:
+                    data, kind = ('page ' + self.path).encode(), 'text/html'
+                self.send_response(404 if 'missing' in self.path else 200)
+                self.send_header('Content-Type', kind)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        gw = ThreadingHTTPServer(('127.0.0.1', 0), Gateway)
+        threading.Thread(target=gw.serve_forever, daemon=True).start()
+        cls.folder = tempfile.mkdtemp(prefix='ooc_menus_')
+        cls.play = type('P', (), {'game': (remote.Server('http://127.0.0.1:%d' % gw.server_address[1]), 'T' * 24, cls.folder)})()
+        cls.srv = MN.start(cls.play, lambda: 'fr', port=0)
+        MN.PORT = cls.srv.server_address[1]
+        cls.base = 'http://127.0.0.1:%d' % MN.PORT
+
+    def get(self, path, body=None, headers=None):
+        from urllib.error import HTTPError
+        from urllib.request import ProxyHandler, Request, build_opener
+        req = Request(self.base + path, data=None if body is None else json.dumps(body).encode(), headers=headers or {},
+                      method='POST' if body is not None else 'GET')
+        try:
+            with build_opener(ProxyHandler({})).open(req, timeout=5) as r:
+                return r.status, r.read()
+        except HTTPError as e:
+            return e.code, e.read()
+
+    def test_page_and_requests(self):
+        self.assertEqual(self.get('/?lang=fr'), (200, b'page /menus/?lang=fr'))
+        self.assertEqual(self.get('/panel.js'), (200, b'page /menus/panel.js'))
+        code, out = self.get('/api/game/hangar?ship=3')
+        out = json.loads(out)
+        self.assertEqual((out['path'], out['session'], out['lang']), ('/menus/api/game/hangar?ship=3', 'T' * 24, 'fr'))
+        self.assertIs(out['visual'], False)                              # no image dump yet
+        out = json.loads(self.get('/api/game/buy', {'lootId': 'x'}, {'X-Lang': 'en'})[1])
+        self.assertEqual((out['lang'], json.loads(out['body'])), ('en', {'lootId': 'x'}))
+        self.assertNotIn('visual', out)
+        self.assertEqual(self.get('/missing.js')[0], 404)
+        self.assertEqual(self.get('/api/game/buy', {}, {'Origin': 'http://evil.example'})[0], 403)
+
+    def test_game_images(self):
+        import client_patch as PATCH
+        d = PATCH.route(self.folder, PATCH.IMAGES)
+        os.makedirs(d, exist_ok=True)
+        import shutil
+        self.addCleanup(shutil.rmtree, d)
+        with open(os.path.join(d, 'dizin.json'), 'w') as fh:
+            fh.write('{"sprite": {}}')
+        self.assertEqual(self.get('/game_images/dizin.json'), (200, b'{"sprite": {}}'))
+        self.assertEqual(self.get('/game_images/..%2fx.json')[0], 404)
+        self.assertEqual(self.get('/game_images/nope.png')[0], 404)
+        self.assertIs(json.loads(self.get('/api/game/shop')[1])['visual'], True)
+
+    def test_not_playing(self):
+        game, self.play.game = self.play.game, None
+        try:
+            self.assertEqual(self.get('/api/game/shop')[0], 409)
+        finally:
+            self.play.game = game
 
 
 if __name__ == '__main__':

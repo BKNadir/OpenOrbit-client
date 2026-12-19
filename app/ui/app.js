@@ -66,10 +66,25 @@ function statusCard(p) {
     kids.push(h('div', { class: 'small muted' }, `${mb(d.claimed || 0)} / ${mb(d.total || 0)} (${pct} %)`),
       h('div', { class: 'bar' }, h('div', { style: `width:${pct}%` })));
   }
+  if (p.menus && S.state.menus_port) kids.push(h('div', { class: 'row menus', style: 'margin-top:10px' },
+    ...GAME_MENUS.map(([id, name]) => h('button', { class: 'ghost', onclick: () => openMenus(id) }, T(name)))));
   if (p.error) kids.push(h('div', { class: 'err' }, p.error));
   if (p.running) kids.push(h('div', { class: 'row', style: 'margin-top:10px' },
     h('button', { class: 'danger', onclick: () => api('/api/stop').then(refresh) }, p.playing ? T('Close the game') : T('Stop'))));
   return h('div', { class: 'card status' + (p.error ? ' error' : '') }, ...kids);
+}
+
+// the game's in-game menus of the save being played (menus.py: the OpenOrbit panel's pages from the server), over the client's page
+const GAME_MENUS = [['shop', 'Shop'], ['hangar', 'Hangar'], ['skylab', 'Skylab'], ['auction', 'Auction']];
+function openMenus(page) {
+  const url = `http://127.0.0.1:${S.state.menus_port}/?lang=${encodeURIComponent(S.state.config.lang || 'fr')}#${page}`;
+  let o = document.getElementById('menus');
+  if (o) { o.querySelector('iframe').src = url; return; }
+  o = h('div', { id: 'menus', class: 'menus-overlay' },
+    h('div', { class: 'menus-bar' }, h('b', null, T('Game menus')),
+      h('button', { class: 'ghost', onclick: () => document.getElementById('menus').remove() }, T('Close'))),
+    h('iframe', { src: url, title: T('Game menus') }));
+  document.body.append(o);
 }
 
 function serverCard() {
@@ -153,6 +168,7 @@ function render() {
   const focus = document.activeElement && document.activeElement.id;
   const keep = {};
   for (const id of ['addr', 'password']) { const e = document.getElementById(id); if (e) keep[id] = e.value; }
+  if (!S.state.play.menus) { const o = document.getElementById('menus'); if (o) o.remove(); }   // the game closed
   app.replaceChildren(...[statusCard(S.state.play), serverCard(), savesCard(), h('div', { class: 'grid2' }, settingsCard(), clientsCard())].filter(Boolean));
   for (const [id, v] of Object.entries(keep)) { const e = document.getElementById(id); if (e) e.value = v; }
   if (focus) { const e = document.getElementById(focus); if (e) e.focus(); }

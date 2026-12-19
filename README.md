@@ -13,6 +13,9 @@ depuis un autre ordinateur. Le serveur garde les sauvegardes ; le client choisit
   dossier du client.
 - **Relais** : le jeu parle à `127.0.0.1` comme avec un serveur local ; le client fait passer la connexion web
   (8090, 80) en HTTPS et le jeu (8081) et le tchat (7771) dans des WebSockets sécurisés vers le serveur.
+- **Menus du jeu** : pendant une partie, la carte « Jeu » ouvre la Boutique, le Hangar, le Skylab et les Enchères
+  de la sauvegarde jouée (les pages du panneau OpenOrbit, servies par le serveur et passées par `127.0.0.1:8079` ;
+  les icônes viennent du client du jeu installé). Le serveur doit être à jour (passerelle avec `/menus/`).
 
 ## Lancer
 Python 3.10 ou plus récent, sans dépendance : double-cliquer `OpenOrbit Client.pyw` (Windows) ou
@@ -27,7 +30,7 @@ domaine vers ce port. Le serveur démarre alors en mode multi-session.
 ## Dossiers
 - `app/` : le code. `client.py`, `client_download.py`, `client_patch.py`, `client_runner.py`, `wine_engine.py`,
   `lang.py` et `websocket.py` viennent du panneau et du serveur OpenOrbit (adaptés) ; `remote.py`, `relay.py`,
-  `play.py`, `main.py`, `config.py` sont propres au client.
+  `play.py`, `menus.py`, `main.py`, `config.py` sont propres au client.
 - `data/` (non versionné) : réglages, clients installés, plugins, journaux, préfixes Wine.
 - `tests/` : `python -I -m unittest discover -s tests` (relais, API du serveur, réglages, versions installées, une partie de bout en bout).
 

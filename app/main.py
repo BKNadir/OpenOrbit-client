@@ -6,6 +6,7 @@
   POST /api/server {address}      the server's info and saves (remote.Server)
   POST /api/play {address, save, password}   play (play.Play)
   POST /api/stop                  close the game / stop a download
+The game's in-game menus (Shop, Hangar, Skylab, Auction) of the save being played: menus.py, on 127.0.0.1:8079.
 Binds to 127.0.0.1 only.
 """
 import functools, json, os, shutil, subprocess, sys, threading, time
@@ -16,6 +17,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import client as IST           # noqa: E402
 import lang as D               # noqa: E402
+import menus as MN             # noqa: E402
 import paths as PTH            # noqa: E402
 from config import Config      # noqa: E402
 from lang import t as _        # noqa: E402
@@ -40,12 +42,13 @@ def log(text):
 
 
 PLAY = Play(CFG, log)
+MENUS = []                     # the in-game menus' server (menus.start), once main() has started it
 
 
 def state():
     return {'version': VERSION, 'config': CFG.all(), 'languages': D.entries(), 'texts': D.mapping(CFG.get('lang')),
             'clients': [{'version': c['version'], 'route': c['route']} for c in IST.installed()], 'play': PLAY.state(),
-            'resolutions': IST.RESOLUTIONS, 'screen': screen_size()}
+            'resolutions': IST.RESOLUTIONS, 'screen': screen_size(), 'menus_port': MENUS[0].server_address[1] if MENUS else None}
 
 
 def server_info(b):
@@ -163,6 +166,9 @@ def main():
     httpd = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
     httpd.daemon_threads = True
     log('OpenOrbit client %s on http://127.0.0.1:%d' % (VERSION, PORT))
+    m = MN.start(PLAY, lambda: CFG.get('lang'), log)
+    if m:
+        MENUS.append(m)
     if '--no-window' not in sys.argv:
         w = open_window('http://127.0.0.1:%d/' % PORT)
         if w is not None:

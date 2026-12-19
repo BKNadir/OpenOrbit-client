@@ -44,6 +44,7 @@ class Play:
         self.patcher = PATCH.Patcher(log)
         self.download = None
         self.proc = None
+        self.game = None             # (Server, session, client folder) while a save is joined: the in-game menus (menus.py) use it
         self.d = self._blank()
 
     @staticmethod
@@ -57,6 +58,7 @@ class Play:
         if self.download:
             d['download'] = self.download.state()
         d['patch'] = self.patcher.state(d.get('folder'))
+        d['menus'] = self.game is not None
         return d
 
     def _set(self, **kw):
@@ -145,6 +147,7 @@ class Play:
             self._set(step=_('Opening the save on the server'))
             out = server.join(save, password)
             session = out['session']
+            self.game = (server, session, folder)
             if relay:
                 relay.start()
             os.makedirs(PTH.LOGS, exist_ok=True)
@@ -159,6 +162,7 @@ class Play:
             self._set(error=str(e))
             self.log('play: %s' % e)
         finally:
+            self.game = None
             if session:
                 try:
                     server.leave(session)
