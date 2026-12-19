@@ -1,6 +1,6 @@
 'use strict';
 // OpenOrbit client UI: servers, the server's saves, play, installed client versions, display settings.
-let S = { state: null, server: null, busy: false, error: null };
+let S = { state: null, server: null, busy: false, error: null, page: 'play' };
 
 function T(text, ...args) {
   const m = (S.state && S.state.texts) || {};
@@ -66,25 +66,67 @@ function statusCard(p) {
     kids.push(h('div', { class: 'small muted' }, `${mb(d.claimed || 0)} / ${mb(d.total || 0)} (${pct} %)`),
       h('div', { class: 'bar' }, h('div', { style: `width:${pct}%` })));
   }
-  if (p.menus && S.state.menus_port) kids.push(h('div', { class: 'row menus', style: 'margin-top:10px' },
-    ...GAME_MENUS.map(([id, name]) => h('button', { class: 'ghost', onclick: () => openMenus(id) }, T(name)))));
   if (p.error) kids.push(h('div', { class: 'err' }, p.error));
   if (p.running) kids.push(h('div', { class: 'row', style: 'margin-top:10px' },
     h('button', { class: 'danger', onclick: () => api('/api/stop').then(refresh) }, p.playing ? T('Close the game') : T('Stop'))));
   return h('div', { class: 'card status' + (p.error ? ' error' : '') }, ...kids);
 }
 
-// the game's in-game menus of the save being played (menus.py: the OpenOrbit panel's pages from the server), over the client's page
-const GAME_MENUS = [['shop', 'Shop'], ['hangar', 'Hangar'], ['skylab', 'Skylab'], ['auction', 'Auction']];
-function openMenus(page) {
-  const url = `http://127.0.0.1:${S.state.menus_port}/?lang=${encodeURIComponent(S.state.config.lang || 'fr')}#${page}`;
-  let o = document.getElementById('menus');
-  if (o) { o.querySelector('iframe').src = url; return; }
-  o = h('div', { id: 'menus', class: 'menus-overlay' },
-    h('div', { class: 'menus-bar' }, h('b', null, T('Game menus')),
-      h('button', { class: 'ghost', onclick: () => document.getElementById('menus').remove() }, T('Close'))),
-    h('iframe', { src: url, title: T('Game menus') }));
-  document.body.append(o);
+// the sidebar (user request 2026-12-20): In game: Play (this page), then the game's menus of the save being played (menus.py: the
+// OpenOrbit panel's pages from the server, shown in the page; usable while a save is played)
+const PAGES = [['play', 'Play', '▶'], ['shop', 'Shop', '🛒'], ['hangar', 'Hangar', '🚀'], ['skylab', 'Skylab', '⚗'], ['auction', 'Auction', '🔨']];
+const menusOn = () => !!(S.state && S.state.play.menus && S.state.menus_port);
+function go(page) {
+  if (page !== 'play' && !menusOn()) return;
+  S.page = page;
+  const view = document.getElementById('menus');
+  if (page === 'play') { view.hidden = true; document.getElementById('app').hidden = false; }
+  else {
+    const url = `http://127.0.0.1:${S.state.menus_port}/?embed=1&lang=${encodeURIComponent(S.state.config.lang || 'fr')}#${page}`;
+    let f = view.querySelector('iframe');
+    if (!f) { f = h('iframe', { title: T('Game menus') }); view.append(f); f.src = url; }
+    else f.contentWindow.postMessage({ go: page }, '*');           // the page is already there: only its page changes
+    view.hidden = false; document.getElementById('app').hidden = true;
+  }
+  renderSide();
+}
+// the menus tell which of their pages is shown (their own tabs change it): panel.js REMOTE
+window.addEventListener('message', e => { if (e.data && e.data.page && PAGES.some(p => p[0] === e.data.page)) { S.page = e.data.page; renderSide(); } });
+function renderSide() {
+  const on = menusOn();
+  if (!on && S.page !== 'play') {                                    // the game closed: back to Play, the menus' page goes
+    S.page = 'play'; const v = document.getElementById('menus'); v.hidden = true; v.replaceChildren(); document.getElementById('app').hidden = false;
+  }
+  document.getElementById('side').replaceChildren(h('div', { class: 'nav-title' }, T('In game')),
+    ...PAGES.map(([id, name, ic]) => h('button', { class: 'nav' + (S.page === id ? ' on' : ''), disabled: id !== 'play' && !on,
+      title: id !== 'play' && !on ? T('The game menus open while you play a save.') : null, onclick: () => go(id) },
+      h('span', { class: 'ic' }, ic), T(name))));
+}
+
+async function login() {
+  try { S.state = await api('/api/login', { address: S.server.address }); } catch (e) { S.error = e.message; }
+  render();
+  const wait = setInterval(async () => {
+    await refresh();
+    const l = S.state.login[S.server.base];
+    if (!l || !l.state) { clearInterval(wait); if (!l) connect(S.server.typed || S.server.address); }
+  }, 2000);
+}
+
+async function logout() {
+  try { S.state = await api('/api/logout', { address: S.server.address }); } catch (e) { S.error = e.message; }
+  connect(S.server.typed || S.server.address);
+}
+
+async function manage(save, rename) {
+  let body = { address: S.server.address, typed: S.server.typed, save: save.id };
+  if (rename) {
+    const name = prompt(T('New name of the save'), save.name || '');
+    if (name === null || !name.trim()) return;
+    body.name = name.trim();
+  } else if (!confirm(T('Delete the save {0} ({1})? It goes to the server\'s trash: only the server\'s admin can bring it back.', save.name || save.id, save.pilot))) return;
+  try { S.server = await api(rename ? '/api/rename' : '/api/delete', body); S.error = null; } catch (e) { S.error = e.message; }
+  render();
 }
 
 function serverCard() {
@@ -109,6 +151,15 @@ function savesCard() {
     h('span', { class: 'tag' }, sv.base),
     h('span', { class: 'tag ' + (sv.installed ? 'ok' : 'warn') }, sv.installed ? T('Client {0} installed', v) : T('Client {0} will be downloaded', v)),
     h('button', { class: 'ghost', onclick: () => connect(sv.address) }, T('Refresh')));
+  const discord = sv.info.login === 'discord';
+  const pending = discord && S.state.login[sv.base];
+  const account = !discord ? null : sv.user
+    ? h('div', { class: 'row', style: 'margin-top:10px' }, h('span', { class: 'tag ok' }, T('Signed in with Discord: {0}', sv.user.name)),
+      h('button', { class: 'ghost', onclick: logout }, T('Sign out')))
+    : h('div', { class: 'row', style: 'margin-top:10px' },
+      h('button', { class: 'discord', disabled: !!(pending && pending.state), onclick: login }, pending && pending.state ? T('Waiting for Discord… (see your browser)') : T('Sign in with Discord')),
+      h('span', { class: 'muted small' }, T('This server shows each player their own saves.')),
+      pending && pending.error ? h('div', { class: 'err' }, pending.error) : null);
   const pw = sv.info.password ? h('div', { class: 'row', style: 'margin-top:10px' },
     h('input', { id: 'password', type: 'password', placeholder: T('Server password') })) : null;
   const list = sv.saves.map(s => h('div', { class: 'save' },
@@ -117,9 +168,13 @@ function savesCard() {
     h('div', { class: 'row' },
       s.main ? h('span', { class: 'tag warn' }, T('Played on the server')) : null,
       s.open ? h('span', { class: 'tag ok' }, T('In game')) : null),
-    h('button', { disabled: running || s.main || s.open, onclick: () => play(s.id) }, T('Play'))));
-  return h('div', { class: 'card' }, h('h2', null, T('Saves on the server')), head, pw,
-    list.length ? h('div', { class: 'saves' }, ...list) : h('p', { class: 'muted' }, T('This server has no save.')));
+    h('div', { class: 'row' }, h('button', { disabled: running || s.main || s.open, onclick: () => play(s.id) }, T('Play')),
+      discord ? h('button', { class: 'ghost', disabled: running || s.open, onclick: () => manage(s, true) }, T('Rename')) : null,
+      discord ? h('button', { class: 'ghost danger-text', disabled: running || s.open, onclick: () => manage(s, false) }, T('Delete')) : null)));
+  const empty = discord && !sv.user ? T('Sign in to see your saves.')
+    : discord ? T('No save is linked to your Discord account on this server yet: ask its admin.') : T('This server has no save.');
+  return h('div', { class: 'card' }, h('h2', null, T('Saves on the server')), head, account, pw,
+    list.length ? h('div', { class: 'saves' }, ...list) : h('p', { class: 'muted' }, empty));
 }
 
 const WINDOW_MODES = [['windowed', 'Window'], ['borderless', 'Borderless fullscreen'], ['fullscreen', 'Fullscreen']];
@@ -168,7 +223,7 @@ function render() {
   const focus = document.activeElement && document.activeElement.id;
   const keep = {};
   for (const id of ['addr', 'password']) { const e = document.getElementById(id); if (e) keep[id] = e.value; }
-  if (!S.state.play.menus) { const o = document.getElementById('menus'); if (o) o.remove(); }   // the game closed
+  renderSide();
   app.replaceChildren(...[statusCard(S.state.play), serverCard(), savesCard(), h('div', { class: 'grid2' }, settingsCard(), clientsCard())].filter(Boolean));
   for (const [id, v] of Object.entries(keep)) { const e = document.getElementById(id); if (e) e.value = v; }
   if (focus) { const e = document.getElementById(focus); if (e) e.focus(); }

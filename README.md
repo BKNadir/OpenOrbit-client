@@ -13,9 +13,12 @@ depuis un autre ordinateur. Le serveur garde les sauvegardes ; le client choisit
   dossier du client.
 - **Relais** : le jeu parle à `127.0.0.1` comme avec un serveur local ; le client fait passer la connexion web
   (8090, 80) en HTTPS et le jeu (8081) et le tchat (7771) dans des WebSockets sécurisés vers le serveur.
-- **Menus du jeu** : pendant une partie, la carte « Jeu » ouvre la Boutique, le Hangar, le Skylab et les Enchères
-  de la sauvegarde jouée (les pages du panneau OpenOrbit, servies par le serveur et passées par `127.0.0.1:8079` ;
-  les icônes viennent du client du jeu installé). Le serveur doit être à jour (passerelle avec `/menus/`).
+- **Barre latérale « En jeu »** : Jouer (serveur, sauvegardes, réglages), puis la Boutique, le Hangar, le Skylab et
+  les Enchères de la sauvegarde jouée, affichés dans la page pendant une partie (les pages du panneau OpenOrbit,
+  servies par le serveur et passées par `127.0.0.1:8079` ; les icônes viennent du client du jeu installé).
+- **Connexion Discord** : si le serveur l'a activée, le joueur se connecte avec Discord (dans le navigateur) et ne
+  voit que ses sauvegardes, qu'il peut jouer, renommer ou supprimer (corbeille du serveur). Le jeton reste dans
+  `data/config.json` ; le serveur ne garde que le lien sauvegarde ↔ ID Discord fait par son administrateur.
 
 ## Lancer
 Python 3.10 ou plus récent, sans dépendance : double-cliquer `OpenOrbit Client.pyw` (Windows) ou

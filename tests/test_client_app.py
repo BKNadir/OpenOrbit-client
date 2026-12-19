@@ -104,7 +104,7 @@ class Playing(unittest.TestCase):
         proc, launched = Proc(), []
         cfg = C.Config(os.path.join(DATA, 'cfg2', 'config.json'))
         p = PL.Play(cfg, log=lambda *a: None)
-        with patch.object(PL, 'Server', lambda a: srv), patch.object(PL, 'Relay', FakeRelay), \
+        with patch.object(PL, 'Server', lambda a, token=None: srv), patch.object(PL, 'Relay', FakeRelay), \
                 patch.object(PL.IST, 'find', lambda v: '/games/DarkOrbit_Version' + v), \
                 patch.object(PL.IST, 'command', lambda cfg, folder, log, session=None: (launched.append((folder, session)) or (['g'], {}))), \
                 patch.object(PL.PR, 'open_client', lambda *a: proc):
@@ -244,6 +244,68 @@ class Menus(unittest.TestCase):
             self.assertEqual(self.get('/api/game/shop')[0], 409)
         finally:
             self.play.game = game
+
+
+class DiscordSignIn(unittest.TestCase):
+    """The server's Discord sign-in (remote_gateway.py, fork 2026-12-20): the token is collected after the browser sign-in and kept per
+    server (not shown to the page), only the player's saves are listed, rename and delete go to the server with the token."""
+    def test_sign_in_and_own_saves(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import main as M
+        calls = []
+
+        class Gateway(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def reply(self, code, out):
+                data = json.dumps(out).encode()
+                self.send_response(code)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                if self.path == '/api/info':
+                    return self.reply(200, {'name': 'T', 'client_version': '1.1.120', 'protocol': 1, 'login': 'discord'})
+                if self.path == '/api/saves':
+                    if self.headers.get('Authorization') != 'Bearer TOK':
+                        return self.reply(401, {'error': 'login', 'message': 'Sign in with Discord first.'})
+                    return self.reply(200, {'saves': [{'id': 'mine', 'name': 'Mine', 'pilot': 'Me', 'level': 3, 'company': 'MMO'}]})
+                self.reply(404, {})
+
+            def do_POST(self):
+                b = json.loads(self.rfile.read(int(self.headers['Content-Length'])) or b'{}')
+                calls.append((self.path, b, self.headers.get('Authorization')))
+                if self.path == '/api/auth/start':
+                    return self.reply(200, {'state': 'ST', 'url': 'https://discord.example/authorize'})
+                if self.path == '/api/auth/poll':
+                    return self.reply(200, {'token': 'TOK', 'user': {'id': '9', 'name': 'Luffy'}})
+                self.reply(200, {'ok': True})
+        gw = ThreadingHTTPServer(('127.0.0.1', 0), Gateway)
+        threading.Thread(target=gw.serve_forever, daemon=True).start()
+        addr = 'http://127.0.0.1:%d' % gw.server_address[1]
+        self.addCleanup(gw.shutdown)
+        out = M.server_info({'address': addr})
+        self.assertEqual((out['saves'], out['user'], out['info']['login']), ([], None, 'discord'))      # not signed in: nothing listed
+        opened = []
+        with patch('webbrowser.open', opened.append):
+            M.api('/api/login', {'address': addr})
+        for _ in range(100):
+            if M.account(addr).get('token'):
+                break
+            time.sleep(0.05)
+        self.assertEqual(opened, ['https://discord.example/authorize'])
+        self.assertEqual(M.account(addr)['user']['name'], 'Luffy')
+        self.assertNotIn('token', json.dumps(M.state()['config']['accounts']))                        # the page never sees the token
+        out = M.server_info({'address': addr})
+        self.assertEqual(([s['id'] for s in out['saves']], out['user']['name']), (['mine'], 'Luffy'))
+        M.api('/api/rename', {'address': addr, 'save': 'mine', 'name': 'New'})
+        M.api('/api/delete', {'address': addr, 'save': 'mine'})
+        self.assertEqual([c[0] for c in calls if c[0].startswith('/api/save/')], ['/api/save/rename', '/api/save/delete'])
+        self.assertTrue(all(c[2] == 'Bearer TOK' for c in calls if c[0].startswith('/api/save/')))
+        M.api('/api/logout', {'address': addr})
+        self.assertEqual(M.account(addr), {})
 
 
 if __name__ == '__main__':

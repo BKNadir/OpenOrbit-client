@@ -41,7 +41,18 @@ label.f > * { text-transform: none; letter-spacing: 0; font-size: 14px; }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: #1d3550; color: #fff; box-shadow: inset 0 0 0 1px #3a6ea5; }
 
-/* the in-game menus (app.js openMenus) */
-.menus-overlay { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); }
-.menus-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
-.menus-overlay iframe { flex: 1; width: 100%; border: 0; }
+/* the sidebar and the game's menus (app.js renderSide, go) */
+.layout { display: grid; grid-template-columns: 190px 1fr; min-height: calc(100vh - 57px); }
+.side { border-right: 1px solid var(--line); padding: 16px 10px; display: flex; flex-direction: column; gap: 4px; }
+.side .nav-title { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--warn); padding: 0 10px 6px; }
+.side button.nav { background: transparent; color: var(--text); text-align: left; display: flex; gap: 10px; align-items: center; padding: 9px 10px; border: 1px solid transparent; }
+.side button.nav:hover:not(:disabled) { background: #1a2338; }
+.side button.nav.on { background: #182544; border-color: #2c4a86; }
+.side .ic { width: 18px; text-align: center; }
+.menus-view { display: flex; }
+.menus-view[hidden] { display: none; }
+.menus-view iframe { flex: 1; width: 100%; min-height: calc(100vh - 57px); border: 0; }
+main[hidden] { display: none; }
+button.discord { background: #5865f2; }
+button.danger-text { color: var(--bad); }
+.save .row button { padding: 6px 10px; }

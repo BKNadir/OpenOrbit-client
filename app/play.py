@@ -67,12 +67,12 @@ class Play:
         if kw.get('step'):
             self.log('play: %s' % kw['step'])
 
-    def start(self, address, save, password=''):
+    def start(self, address, save, password='', token=None):
         with self.lock:
             if self.d['running']:
                 raise RemoteError(_('A game is already starting or running.'))
             self.d = dict(self._blank(), running=True, address=address, save=save, started=time.time())
-        threading.Thread(target=self._run, args=(address, save, password), daemon=True).start()
+        threading.Thread(target=self._run, args=(address, save, password, token), daemon=True).start()
         return self.state()
 
     def stop(self):
@@ -120,10 +120,10 @@ class Play:
         os.replace(p + '.part', p)
         return p
 
-    def _run(self, address, save, password):
+    def _run(self, address, save, password, token=None):
         server, session, relay = None, None, None
         try:
-            server = Server(address)
+            server = Server(address, token)
             self._set(step=_('Connecting to %s', address))
             info = server.info()
             version = info.get('client_version')

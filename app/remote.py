@@ -79,8 +79,8 @@ def connect(address):
 
 
 class Server:
-    def __init__(self, address):
-        self.address = address
+    def __init__(self, address, token=None):
+        self.address, self.token = address, token          # token: the Discord sign-in (remote_accounts.py on the server)
         self.scheme, self.host, self.port = parse(address)
         self.tls = self.scheme == 'https'
         default = 443 if self.tls else 80
@@ -102,8 +102,11 @@ class Server:
 
     def call(self, path, body=None):
         data = None if body is None else json.dumps(body).encode('utf8')
+        headers = {'Content-Type': 'application/json'} if data else {}
+        if self.token:
+            headers['Authorization'] = 'Bearer ' + self.token
         try:
-            r = self.raw('POST' if body is not None else 'GET', path, data, {'Content-Type': 'application/json'} if data else None)
+            r = self.raw('POST' if body is not None else 'GET', path, data, headers)
         except (URLError, OSError) as e:
             raise RemoteError(_("Can't reach the server (%s): %s", self.base, getattr(e, 'reason', e)))
         with r:
@@ -113,7 +116,9 @@ class Server:
         except ValueError:
             raise RemoteError(_('This is not an OpenOrbit server (%s, HTTP %s).', self.base, code))
         if code != 200:
-            raise RemoteError(out.get('message') or _('Server error (HTTP %s).', code))
+            e = RemoteError(_(out['message']) if out.get('message') else _('Server error (HTTP %s).', code))   # the server's texts are English
+            e.code, e.kind = code, out.get('error')
+            raise e
         return out
 
     def info(self):
@@ -124,6 +129,19 @@ class Server:
 
     def saves(self):
         return self.call('/api/saves')['saves']
+
+    # Discord sign-in (the server's remote_gateway.py: /api/auth/*, /api/save/*)
+    def login_start(self):
+        return self.call('/api/auth/start', {})
+
+    def login_poll(self, state):
+        return self.call('/api/auth/poll', {'state': state})
+
+    def rename(self, save, name):
+        return self.call('/api/save/rename', {'save': save, 'name': name})
+
+    def delete(self, save):
+        return self.call('/api/save/delete', {'save': save})
 
     def join(self, save, password=''):
         return self.call('/api/join', {'save': save, 'password': password})

@@ -6,6 +6,9 @@
   POST /api/server {address}      the server's info and saves (remote.Server)
   POST /api/play {address, save, password}   play (play.Play)
   POST /api/stop                  close the game / stop a download
+  POST /api/login {address}       Discord sign-in on that server: Discord opens in the browser, the token is collected (login thread)
+  POST /api/logout {address}      forget the sign-in
+  POST /api/rename {address, save, name}, /api/delete {address, save}   the player's own saves (Discord sign-in only)
 The game's in-game menus (Shop, Hangar, Skylab, Auction) of the save being played: menus.py, on 127.0.0.1:8079.
 Binds to 127.0.0.1 only.
 """
@@ -22,7 +25,7 @@ import paths as PTH            # noqa: E402
 from config import Config      # noqa: E402
 from lang import t as _        # noqa: E402
 from play import Play          # noqa: E402
-from remote import RemoteError, connect   # noqa: E402
+from remote import RemoteError, Server, connect   # noqa: E402
 
 VERSION = '0.1.0'
 PORT = int(os.environ.get('OOC_PORT') or 8078)
@@ -45,16 +48,92 @@ PLAY = Play(CFG, log)
 MENUS = []                     # the in-game menus' server (menus.start), once main() has started it
 
 
+LOGIN = {}                     # server base -> {'state', 'error'} while a Discord sign-in waits
+
+
+def account(base):
+    return CFG.get('accounts').get(base) or {}
+
+
+def public_config():
+    """The settings for the page: the sign-ins without their tokens."""
+    c = CFG.all()
+    c['accounts'] = {k: {'user': a['user']} for k, a in c['accounts'].items()}
+    return c
+
+
 def state():
-    return {'version': VERSION, 'config': CFG.all(), 'languages': D.entries(), 'texts': D.mapping(CFG.get('lang')),
+    return {'version': VERSION, 'config': public_config(), 'login': dict(LOGIN), 'languages': D.entries(), 'texts': D.mapping(CFG.get('lang')),
             'clients': [{'version': c['version'], 'route': c['route']} for c in IST.installed()], 'play': PLAY.state(),
             'resolutions': IST.RESOLUTIONS, 'screen': screen_size(), 'menus_port': MENUS[0].server_address[1] if MENUS else None}
 
 
 def server_info(b):
     s, info = connect(str(b.get('address') or ''))
-    return {'address': s.base, 'typed': str(b.get('address') or ''), 'base': s.base, 'info': info, 'saves': s.saves(),
-            'installed': bool(IST.find(info.get('client_version') or ''))}
+    out = {'address': s.base, 'typed': str(b.get('address') or ''), 'base': s.base, 'info': info, 'saves': [], 'user': None,
+           'installed': bool(IST.find(info.get('client_version') or ''))}
+    if info.get('login') == 'discord':                      # the server's Discord sign-in: only the player's own saves
+        s.token = account(s.base).get('token')
+        if not s.token:
+            return out
+        try:
+            out['saves'], out['user'] = s.saves(), account(s.base).get('user')
+        except RemoteError as e:
+            if getattr(e, 'code', 0) != 401:
+                raise
+            forget(s.base)                                   # expired or the server's key changed: sign in again
+        return out
+    out['saves'] = s.saves()
+    return out
+
+
+def forget(base):
+    acc = CFG.get('accounts')
+    acc.pop(base, None)
+    CFG.update({'accounts': acc})
+
+
+def login(address):
+    """Start the Discord sign-in: the browser opens Discord; a thread collects the token from the server."""
+    s = Server(address)
+    st = s.login_start()
+    LOGIN[s.base] = {'state': st['state'], 'error': None}
+    import webbrowser
+    webbrowser.open(st['url'])
+
+    def wait():
+        end = time.time() + 600
+        while time.time() < end and LOGIN.get(s.base, {}).get('state') == st['state']:
+            time.sleep(2)
+            try:
+                out = s.login_poll(st['state'])
+            except RemoteError as e:
+                LOGIN[s.base] = {'state': None, 'error': str(e)}
+                return
+            if out.get('token'):
+                acc = CFG.get('accounts')
+                acc[s.base] = {'token': out['token'], 'user': out['user']}
+                CFG.update({'accounts': acc})
+                LOGIN.pop(s.base, None)
+                log('signed in to %s as %s' % (s.base, out['user'].get('name')))
+                return
+            if out.get('error'):
+                LOGIN[s.base] = {'state': None, 'error': _('Discord refused the sign-in.')}
+                return
+        if LOGIN.get(s.base, {}).get('state') == st['state']:
+            LOGIN[s.base] = {'state': None, 'error': _('The sign-in took too long: try again.')}
+    threading.Thread(target=wait, daemon=True).start()
+    return state()
+
+
+def own_save(b, rename):
+    address = str(b.get('address') or '')
+    s = Server(address, account(Server(address).base).get('token'))
+    if rename:
+        s.rename(str(b.get('save') or ''), str(b.get('name') or ''))
+    else:
+        s.delete(str(b.get('save') or ''))
+    return server_info({'address': address, 'typed': b.get('typed')})
 
 
 @functools.lru_cache(maxsize=1)
@@ -78,7 +157,8 @@ def api(path, b):
     if path == '/api/server':
         return server_info(b)
     if path == '/api/play':
-        PLAY.start(str(b.get('address') or ''), str(b.get('save') or ''), str(b.get('password') or ''))
+        a = str(b.get('address') or '')
+        PLAY.start(a, str(b.get('save') or ''), str(b.get('password') or ''), token=account(Server(a).base).get('token'))
         addr = str(b.get('typed') or b.get('address') or '')
         servers = CFG.get('servers')
         if not any(x['address'] == addr for x in servers):
@@ -88,6 +168,15 @@ def api(path, b):
     if path == '/api/stop':
         PLAY.stop()
         return state()
+    if path == '/api/login':
+        return login(str(b.get('address') or ''))
+    if path == '/api/logout':
+        base = Server(str(b.get('address') or '')).base
+        forget(base)
+        LOGIN.pop(base, None)
+        return state()
+    if path in ('/api/rename', '/api/delete'):
+        return own_save(b, path == '/api/rename')
     return None
 
 

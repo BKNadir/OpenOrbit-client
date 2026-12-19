@@ -15,6 +15,7 @@ DEFAULTS = {
     'runner': 'auto',              # Linux and macOS: auto | engine | wine | proton | special (client_runner.py)
     'runner_path': '',
     'wine_prefix': '',
+    'accounts': {},                # Discord sign-in per server (its base URL): {'token', 'user': {'id', 'name'}}; the token stays here
 }
 CHOICES = {'window_mode': ('windowed', 'fullscreen', 'borderless'), 'runner': ('auto', 'engine', 'wine', 'proton', 'special')}
 
@@ -23,6 +24,10 @@ def clean(key, v):
     d = DEFAULTS.get(key)
     if key in CHOICES:
         return v if v in CHOICES[key] else d
+    if key == 'accounts':
+        return {k: {'token': a['token'], 'user': {'id': str(a['user'].get('id') or ''), 'name': str(a['user'].get('name') or '')}}
+                for k, a in (v.items() if isinstance(v, dict) else ())
+                if isinstance(k, str) and isinstance(a, dict) and isinstance(a.get('token'), str) and isinstance(a.get('user'), dict)}
     if key == 'servers':
         out = []
         for s in v if isinstance(v, list) else []:
