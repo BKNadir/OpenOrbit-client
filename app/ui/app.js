@@ -60,7 +60,9 @@ const crest = c => ['MMO', 'EIC', 'VRU'].includes(c) ? h('img', { class: 'crest'
 
 // the sidebar (user request 2026-12-20): In game: Play (this page), then the game's menus of the save being played (menus.py: the
 // OpenOrbit panel's pages from the server, shown in the page; usable while a save is played)
-const PAGES = [['play', 'Play', '▶'], ['shop', 'Shop', '🛒'], ['hangar', 'Hangar', '🚀'], ['skylab', 'Skylab', '⚗'], ['auction', 'Auction', '🔨']];
+const PAGES = [['play', 'Play', '▶'], ['pilot', 'Auto Mode', '🤖'], ['shop', 'Shop', '🛒'], ['hangar', 'Hangar', '🚀'], ['skylab', 'Skylab', '⚗'], ['auction', 'Auction', '🔨']];
+// Auto Mode: only for a save whose player the server's admin allowed it (the panel's Manage page; the saves list's auto)
+const autoOn = () => { const p = S.state && S.state.play, sv = S.server; return !!(p && p.save && sv && (sv.saves.find(x => x.id === p.save) || {}).auto); };
 const menusOn = () => !!(S.state && S.state.play.menus && S.state.menus_port);
 function go(page) {
   if (page !== 'play' && !menusOn()) return;
@@ -84,7 +86,7 @@ function renderSide() {
     S.page = 'play'; const v = document.getElementById('menus'); v.hidden = true; v.replaceChildren(); document.getElementById('app').hidden = false;
   }
   document.getElementById('side').replaceChildren(h('div', { class: 'nav-title' }, T('In game')),
-    ...PAGES.map(([id, name, ic]) => h('button', { class: 'nav' + (S.page === id ? ' on' : ''), disabled: id !== 'play' && !on,
+    ...PAGES.filter(([id]) => id !== 'pilot' || autoOn()).map(([id, name, ic]) => h('button', { class: 'nav' + (S.page === id ? ' on' : ''), disabled: id !== 'play' && !on,
       title: id !== 'play' && !on ? T('The game menus open while you play a save.') : null, onclick: () => go(id) },
       h('span', { class: 'ic' }, ic), T(name))));
 }
