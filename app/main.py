@@ -21,6 +21,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import client as IST           # noqa: E402
 import lang as D               # noqa: E402
+import images_share as SHARE   # noqa: E402
 import menus as MN             # noqa: E402
 import paths as PTH            # noqa: E402
 from config import Config      # noqa: E402
@@ -49,6 +50,18 @@ PLAY = Play(CFG, log)
 MENUS = []                     # the in-game menus' server (menus.start), once main() has started it
 
 
+def after_game(server, folder):
+    """The game closed: its first run may have just dumped the images a server without them waits for (images_share.py)."""
+    try:
+        info = server.call('/api/info')
+    except RemoteError:
+        return
+    SHARE.maybe_send(server, info, folder, log)
+
+
+PLAY.on_end = after_game
+
+
 LOGIN = {}                     # server base -> {'state', 'error'} while a Discord sign-in waits
 
 
@@ -73,10 +86,12 @@ def server_info(b):
     s, info = connect(str(b.get('address') or ''))
     out = {'address': s.base, 'typed': str(b.get('address') or ''), 'base': s.base, 'info': info, 'saves': [], 'user': None,
            'installed': bool(IST.find(info.get('client_version') or ''))}
+    folder = IST.find(info.get('client_version') or '')
     if info.get('login') == 'discord':                      # the server's Discord sign-in: only the player's own saves
         s.token = account(s.base).get('token')
         if not s.token:
             return out
+        SHARE.maybe_send(s, info, folder, log)              # a server without the game images gets this client's (images_share.py)
         try:
             out['saves'], out['user'] = s.saves(), account(s.base).get('user')
         except RemoteError as e:
@@ -85,6 +100,7 @@ def server_info(b):
             forget(s.base)                                   # expired or the server's key changed: sign in again
         return out
     out['saves'] = s.saves()
+    SHARE.maybe_send(s, info, folder, log)
     return out
 
 

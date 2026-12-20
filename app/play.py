@@ -45,6 +45,7 @@ class Play:
         self.download = None
         self.proc = None
         self.game = None             # (Server, session, client folder) while a save is joined: the in-game menus (menus.py) use it
+        self.on_end = None           # (Server, client folder) -> None, after a game (main.after_game: the images for the server)
         self.d = self._blank()
 
     @staticmethod
@@ -162,7 +163,13 @@ class Play:
             self._set(error=str(e))
             self.log('play: %s' % e)
         finally:
+            ended = self.game
             self.game = None
+            if ended and self.on_end:
+                try:
+                    self.on_end(ended[0], ended[2])
+                except Exception as e:                 # noqa: BLE001 - the game's end is not held up by it
+                    self.log('play: after the game: %r' % e)
             if session:
                 try:
                     server.leave(session)

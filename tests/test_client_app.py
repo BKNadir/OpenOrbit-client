@@ -310,5 +310,39 @@ class DiscordSignIn(unittest.TestCase):
         self.assertEqual(M.account(addr), {})
 
 
+class ImagesShare(unittest.TestCase):
+    """images_share.py (fork 2026-12-20): a server without the game images gets this client's dump, once, as a zip."""
+    def test_zip_and_send_once(self):
+        import zipfile
+        import client_patch as PATCH
+        import images_share as SH
+        folder = tempfile.mkdtemp(prefix='ooc_img_')
+        d = PATCH.route(folder, PATCH.IMAGES)
+        os.makedirs(d)
+        self.assertIsNone(SH.zip_images(folder))                       # no dump yet
+        for n, data in (('p.png', b'x'), ('adlar_fr.json', b'{}'), ('notes.txt', b'no'), ('dizin.json', b'{"pages": {}}')):
+            with open(os.path.join(d, n), 'wb') as fh:
+                fh.write(data)
+        z = SH.zip_images(folder)
+        with zipfile.ZipFile(z) as zz:
+            self.assertEqual(zz.namelist(), ['adlar_fr.json', 'p.png', 'dizin.json'])             # the index last, only the dump's files
+        os.remove(z)
+        sent = []
+
+        class Srv:
+            base, token = 'https://s', 'TOK'
+
+            def raw(self, method, path, fh, headers, timeout):
+                sent.append((method, path, headers['Authorization'], len(fh.read())))
+                return type('R', (), {'status': 200, '__enter__': lambda s: s, '__exit__': lambda s, *a: None})()
+        self.assertTrue(SH.send(Srv(), folder, log=lambda *a: None))
+        self.assertEqual(sent[0][:3], ('POST', '/api/images', 'Bearer TOK'))
+        with patch.object(SH.threading, 'Thread', lambda target, args, daemon: type('T', (), {'start': lambda s: target(*args)})()):
+            self.assertFalse(SH.maybe_send(Srv(), {'images': True}, folder))
+            self.assertTrue(SH.maybe_send(Srv(), {'images': False}, folder, log=lambda *a: None))
+            self.assertFalse(SH.maybe_send(Srv(), {'images': False}, folder))                    # once per server
+        self.assertEqual(len(sent), 2)
+
+
 if __name__ == '__main__':
     unittest.main()
