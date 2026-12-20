@@ -261,7 +261,16 @@ function settingsCard() {
       h('label', { class: 'f' }, T('Window mode'), mode),
       h('label', { class: 'f' }, T('Resolution'), sel, cw),
       h('label', { class: 'f' }, T('Monitor'), mon),
-      h('label', { class: 'f' }, T('Language'), lang)));
+      h('label', { class: 'f' }, T('Language'), lang),
+      // the game logs in by itself (the server's auto_start for the save) and opens again after a crash (play.Play.relaunch)
+      check('auto_login', T('Log in automatically'), T('The game goes straight in, without the START button. Needed for the game to come back in by itself after a crash (Auto Mode keeps running on the server).')),
+      check('relaunch_after_crash', T('Open the game again after a crash'), T('When the game closes by itself (an error), it opens again on the same save, up to 5 times in 10 minutes.'))));
+}
+
+function check(key, name, help) {
+  const cfg = S.state.config;
+  return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!cfg[key], onchange: e => saveCfg({ [key]: e.target.checked }) }),
+    h('span', null, h('b', null, name), h('span', { class: 'muted small' }, help)));
 }
 
 function clientsCard() {

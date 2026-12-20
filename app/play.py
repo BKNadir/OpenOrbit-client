@@ -8,7 +8,7 @@ One play at a time (the relay holds the game's local ports). Steps, in a thread,
   5. the relay on 127.0.0.1 (relay.py), then the client with http://127.0.0.1:8090/?session=<session>
   6. when the client closes: /api/leave (the server writes the final state), the relay stops
 """
-import hashlib, os, threading, time
+import hashlib, os, shutil, threading, time
 
 import client as IST
 import client_patch as PATCH
@@ -20,6 +20,9 @@ from relay import Relay, RelayError
 from remote import RemoteError, Server
 
 PLUGINS = os.path.join(PTH.DATA, 'plugins')
+RELAUNCH_WAIT = 5            # seconds before the crashed game opens again (the dead process leaves the process list first)
+RELAUNCH_MAX = 5             # crashes in RELAUNCH_WINDOW: more and it stays closed (something is wrong, not the 32-bit memory limit)
+RELAUNCH_WINDOW = 600
 
 
 def local_server(host):
@@ -44,6 +47,7 @@ class Play:
         self.patcher = PATCH.Patcher(log)
         self.download = None
         self.proc = None
+        self.stopping = False         # stop() asked: the game's close is not a crash
         self.game = None             # (Server, session, client folder) while a save is joined: the in-game menus (menus.py) use it
         self.on_end = None           # (Server, client folder) -> None, after a game (main.after_game: the images for the server)
         self.d = self._blank()
@@ -73,16 +77,38 @@ class Play:
             if self.d['running']:
                 raise RemoteError(_('A game is already starting or running.'))
             self.d = dict(self._blank(), running=True, address=address, save=save, started=time.time())
+            self.stopping = False
         threading.Thread(target=self._run, args=(address, save, password, token), daemon=True).start()
         return self.state()
 
     def stop(self):
         """Close the game (the rest follows: leave, relay) or stop a download."""
+        self.stopping = True                          # a close asked for is not a crash: no relaunch
         if self.download and self.download.running():
             self.download.cancel()
         p = self.proc
         if p and p.poll() is None:
             PR.close_client(p)
+
+    def relaunch(self, code, crashes, log_file, now=None):
+        """The game crashed (an exit code other than 0, not closed from here): open it again on the same session, with the server's save
+        still joined and its Auto Mode running (with "Log in automatically" it goes straight back in game). At most RELAUNCH_MAX times
+        in RELAUNCH_WINDOW seconds -> True if it opens again."""
+        now = time.time() if now is None else now
+        if code in (0, None) or self.stopping or not self.cfg.get('relaunch_after_crash'):
+            return False
+        crashes[:] = [t for t in crashes if now - t < RELAUNCH_WINDOW] + [now]
+        if len(crashes) > RELAUNCH_MAX:
+            self.log('play: the game crashed %d times in %d min: not opened again' % (len(crashes), RELAUNCH_WINDOW // 60))
+            return False
+        try:                                          # the crashed run's log is kept
+            shutil.copyfile(log_file, log_file[:-4] + '.crash.log')
+        except OSError:
+            pass
+        self._set(step=_('The game crashed: opening it again'), playing=False)
+        self.log('play: the game crashed (code %s): opening it again' % code)
+        time.sleep(RELAUNCH_WAIT)
+        return not self.stopping
 
     # ------------------------------------------------------------ steps
     def ensure_client(self, version):
@@ -146,7 +172,7 @@ class Play:
             elif busy:
                 raise RelayError(_('Local ports in use: %s (close the OpenOrbit panel or another client).', ', '.join(map(str, busy))))
             self._set(step=_('Opening the save on the server'))
-            out = server.join(save, password)
+            out = server.join(save, password, auto_login=self.cfg.get('auto_login'))
             session = out['session']
             self.game = (server, session, folder)
             if relay:
@@ -154,11 +180,15 @@ class Play:
             os.makedirs(PTH.LOGS, exist_ok=True)
             log_file = os.path.join(PTH.LOGS, 'client.log')
             cmd, env = IST.command(self.cfg.all(), folder, log_file, session=session)
-            self._set(step=_('Opening the game'))
-            self.proc = PR.open_client(folder, cmd, env, PTH.LOGS)
-            self._set(step=_('In game'), playing=True)
-            code = self.proc.wait()
-            self.log('play: the game closed (code %s)' % code)
+            crashes = []
+            while True:
+                self._set(step=_('Opening the game'))
+                self.proc = PR.open_client(folder, cmd, env, PTH.LOGS)
+                self._set(step=_('In game'), playing=True)
+                code = self.proc.wait()
+                self.log('play: the game closed (code %s)' % code)
+                if not self.relaunch(code, crashes, log_file):
+                    break
         except (RemoteError, RelayError, RuntimeError, OSError) as e:
             self._set(error=str(e))
             self.log('play: %s' % e)

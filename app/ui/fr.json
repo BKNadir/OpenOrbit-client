@@ -158,5 +158,10 @@
 "No save yet": "Pas encore de sauvegarde",
 "Your saves on this server": "Vos sauvegardes sur ce serveur",
 "Connect to a server, choose your pilot and play.": "Connectez-vous à un serveur, choisissez votre pilote et jouez.",
-"Auto Mode": "Mode auto"
+"Auto Mode": "Mode auto",
+"Log in automatically": "Connexion automatique",
+"The game goes straight in, without the START button. Needed for the game to come back in by itself after a crash (Auto Mode keeps running on the server).": "Le jeu se connecte directement, sans le bouton START. Nécessaire pour que le jeu revienne tout seul après un plantage (le mode auto continue sur le serveur).",
+"Open the game again after a crash": "Relancer le jeu après un plantage",
+"When the game closes by itself (an error), it opens again on the same save, up to 5 times in 10 minutes.": "Quand le jeu se ferme tout seul (erreur), il se rouvre sur la même sauvegarde, jusqu'à 5 fois en 10 minutes.",
+"The game crashed: opening it again": "Le jeu a planté : réouverture"
 }

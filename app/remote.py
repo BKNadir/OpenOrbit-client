@@ -146,8 +146,11 @@ class Server:
     def create(self, pilot, company):
         return self.call('/api/save/create', {'pilot': pilot, 'company': company})
 
-    def join(self, save, password=''):
-        return self.call('/api/join', {'save': save, 'password': password})
+    def join(self, save, password='', auto_login=None):
+        b = {'save': save, 'password': password}
+        if auto_login is not None:
+            b['auto_login'] = bool(auto_login)
+        return self.call('/api/join', b)
 
     def leave(self, session):
         return self.call('/api/leave', {'session': session})

@@ -58,7 +58,7 @@ class FakeServer:
     def info(self):
         return {'client_version': '1.1.120', 'plugin': '', 'protocol': 1, 'name': 'T', 'password': False}
 
-    def join(self, save, password=''):
+    def join(self, save, password='', auto_login=None):
         self.calls.append(('join', save))
         return {'session': 'S' * 24, 'uid': 5}
 
@@ -342,6 +342,37 @@ class ImagesShare(unittest.TestCase):
             self.assertTrue(SH.maybe_send(Srv(), {'images': False}, folder, log=lambda *a: None))
             self.assertFalse(SH.maybe_send(Srv(), {'images': False}, folder))                    # once per server
         self.assertEqual(len(sent), 2)
+
+
+class Relaunch(unittest.TestCase):
+    """A game that crashed opens again on the same session (play.Play.relaunch), not after a normal close or one asked from here, at most
+    RELAUNCH_MAX times in RELAUNCH_WINDOW; the join carries the "Log in automatically" choice."""
+    def test_when_and_how_often(self):
+        import play as PL
+        cfg = type('C', (), {'d': {'relaunch_after_crash': True}, 'get': lambda self, k: self.d.get(k)})()
+        p = PL.Play(cfg, log=lambda *a: None)
+        log = os.path.join(tempfile.mkdtemp(prefix='ooc_rl_'), 'client.log')
+        with patch.object(PL.time, 'sleep', lambda s: None):
+            crashes = []
+            self.assertFalse(p.relaunch(0, crashes, log, now=0))                 # closed normally
+            self.assertTrue(p.relaunch(-1073741819, crashes, log, now=0))      # 0xC0000005
+            p.stopping = True
+            self.assertFalse(p.relaunch(1, crashes, log, now=1))               # closed from the client
+            p.stopping = False
+            self.assertTrue(all(p.relaunch(1, crashes, log, now=t) for t in (2, 3, 4, 5)))
+            self.assertFalse(p.relaunch(1, crashes, log, now=6))               # the sixth in ten minutes
+            self.assertTrue(p.relaunch(1, crashes, log, now=700))              # later again
+            cfg.d['relaunch_after_crash'] = False
+            self.assertFalse(p.relaunch(1, [], log, now=800))
+
+    def test_join_says_auto_login(self):
+        import remote
+        s = remote.Server('https://x.example')
+        sent = []
+        with patch.object(s, 'call', lambda path, body=None: sent.append(body) or {}):
+            s.join('a', 'pw', auto_login=True)
+            s.join('b')
+        self.assertEqual(sent, [{'save': 'a', 'password': 'pw', 'auto_login': True}, {'save': 'b', 'password': ''}])
 
 
 if __name__ == '__main__':

@@ -15,6 +15,8 @@ DEFAULTS = {
     'runner': 'auto',              # Linux and macOS: auto | engine | wine | proton | special (client_runner.py)
     'runner_path': '',
     'wine_prefix': '',
+    'auto_login': False,           # the game logs in by itself (the server's web.auto_start for this save: remote_gateway.join auto_login)
+    'relaunch_after_crash': True,  # a game that crashed (exit code not 0) opens again on the same session, back in game with auto_login
     'accounts': {},                # Discord sign-in per server (its base URL): {'token', 'user': {'id', 'name'}}; the token stays here
 }
 CHOICES = {'window_mode': ('windowed', 'fullscreen', 'borderless'), 'runner': ('auto', 'engine', 'wine', 'proton', 'special')}
