@@ -171,10 +171,32 @@ function savesCard() {
     h('div', { class: 'row' }, h('button', { disabled: running || s.main || s.open, onclick: () => play(s.id) }, T('Play')),
       discord ? h('button', { class: 'ghost', disabled: running || s.open, onclick: () => manage(s, true) }, T('Rename')) : null,
       discord ? h('button', { class: 'ghost danger-text', disabled: running || s.open, onclick: () => manage(s, false) }, T('Delete')) : null)));
+  const canCreate = discord && sv.user && sv.info.create > 0;
   const empty = discord && !sv.user ? T('Sign in to see your saves.')
+    : canCreate ? T('You have no save on this server yet: create your pilot.')
     : discord ? T('No save is linked to your Discord account on this server yet: ask its admin.') : T('This server has no save.');
+  // a new save of the player's (the server's remote_gateway.create: linked to their Discord account, at most info.create per account)
+  const create = canCreate && sv.saves.length < sv.info.create ? newSaveForm(sv) : null;
   return h('div', { class: 'card' }, h('h2', null, T('Saves on the server')), head, account, pw,
-    list.length ? h('div', { class: 'saves' }, ...list) : h('p', { class: 'muted' }, empty));
+    list.length ? h('div', { class: 'saves' }, ...list) : h('p', { class: 'muted' }, empty), create);
+}
+
+const COMPANIES = [[1, 'MMO'], [2, 'EIC'], [3, 'VRU']];
+function newSaveForm(sv) {
+  const pilot = h('input', { placeholder: T('Pilot name'), maxlength: 20, style: 'max-width:220px' });
+  let company = 1;
+  const seg = h('div', { class: 'seg' }, ...COMPANIES.map(([id, name]) =>
+    h('button', { class: id === company ? 'on' : '', onclick: e => { company = id; seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, name)));
+  const go = async () => {
+    const name = pilot.value.trim();
+    if (!name) { pilot.focus(); return; }
+    try { S.server = await api('/api/create', { address: sv.address, typed: sv.typed, pilot: name, company }); S.error = null; }
+    catch (e) { S.error = e.message; }
+    render();
+  };
+  return h('div', { class: 'new-save' }, h('div', { class: 'lbl' }, T('New save')),
+    h('div', { class: 'row' }, pilot, seg, h('button', { onclick: go }, T('Create'))),
+    h('div', { class: 'muted small' }, T('Your pilot name on this server (3 to 20 characters) and your company; the save is linked to your Discord account.')));
 }
 
 const WINDOW_MODES = [['windowed', 'Window'], ['borderless', 'Borderless fullscreen'], ['fullscreen', 'Fullscreen']];

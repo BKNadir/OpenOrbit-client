@@ -122,5 +122,16 @@
 "This sign-in expired: start again.": "Cette connexion a expiré : recommencez.",
 "Wrong server password.": "Mot de passe du serveur incorrect.",
 "This save is played on the server's own computer.": "Cette sauvegarde est jouée sur l'ordinateur du serveur.",
-"Unknown session.": "Session inconnue."
+"Unknown session.": "Session inconnue.",
+"You have no save on this server yet: create your pilot.": "Vous n'avez pas encore de sauvegarde sur ce serveur : créez votre pilote.",
+"Pilot name": "Nom du pilote",
+"New save": "Nouvelle sauvegarde",
+"Create": "Créer",
+"Your pilot name on this server (3 to 20 characters) and your company; the save is linked to your Discord account.": "Votre nom de pilote sur ce serveur (3 à 20 caractères) et votre firme ; la sauvegarde est liée à votre compte Discord.",
+"This server does not let players create saves: ask its admin.": "Ce serveur ne laisse pas les joueurs créer de sauvegarde : demandez à son administrateur.",
+"You already have %s save(s) on this server, the most it allows.": "Vous avez déjà %s sauvegarde(s) sur ce serveur, le maximum autorisé.",
+"The pilot name must be 3-20 characters, without %s.": "Le nom du pilote doit faire 3 à 20 caractères, sans %s.",
+"Choose a company (MMO, EIC or VRU).": "Choisissez une firme (MMO, EIC ou VRU).",
+"This pilot name is already taken on this server.": "Ce nom de pilote est déjà pris sur ce serveur.",
+"The save could not be created.": "La sauvegarde n'a pas pu être créée."
 }

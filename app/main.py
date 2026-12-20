@@ -9,6 +9,7 @@
   POST /api/login {address}       Discord sign-in on that server: Discord opens in the browser, the token is collected (login thread)
   POST /api/logout {address}      forget the sign-in
   POST /api/rename {address, save, name}, /api/delete {address, save}   the player's own saves (Discord sign-in only)
+  POST /api/create {address, pilot, company}   a new save of the player's on that server (Discord sign-in only)
 The game's in-game menus (Shop, Hangar, Skylab, Auction) of the save being played: menus.py, on 127.0.0.1:8079.
 Binds to 127.0.0.1 only.
 """
@@ -129,7 +130,9 @@ def login(address):
 def own_save(b, rename):
     address = str(b.get('address') or '')
     s = Server(address, account(Server(address).base).get('token'))
-    if rename:
+    if rename is None:
+        s.create(str(b.get('pilot') or ''), int(b.get('company') or 0))
+    elif rename:
         s.rename(str(b.get('save') or ''), str(b.get('name') or ''))
     else:
         s.delete(str(b.get('save') or ''))
@@ -175,8 +178,8 @@ def api(path, b):
         forget(base)
         LOGIN.pop(base, None)
         return state()
-    if path in ('/api/rename', '/api/delete'):
-        return own_save(b, path == '/api/rename')
+    if path in ('/api/rename', '/api/delete', '/api/create'):
+        return own_save(b, {'/api/rename': True, '/api/delete': False, '/api/create': None}[path])
     return None
 
 

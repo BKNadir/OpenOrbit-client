@@ -116,7 +116,7 @@ class Server:
         except ValueError:
             raise RemoteError(_('This is not an OpenOrbit server (%s, HTTP %s).', self.base, code))
         if code != 200:
-            e = RemoteError(_(out['message']) if out.get('message') else _('Server error (HTTP %s).', code))   # the server's texts are English
+            e = RemoteError(_(out['message'], *(out.get('args') or ())) if out.get('message') else _('Server error (HTTP %s).', code))   # the server's texts are English
             e.code, e.kind = code, out.get('error')
             raise e
         return out
@@ -142,6 +142,9 @@ class Server:
 
     def delete(self, save):
         return self.call('/api/save/delete', {'save': save})
+
+    def create(self, pilot, company):
+        return self.call('/api/save/create', {'pilot': pilot, 'company': company})
 
     def join(self, save, password=''):
         return self.call('/api/join', {'save': save, 'password': password})
