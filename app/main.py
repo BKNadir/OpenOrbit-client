@@ -32,7 +32,7 @@ VERSION = '0.1.0'
 PORT = int(os.environ.get('OOC_PORT') or 8078)
 UI = os.path.join(HERE, 'ui')
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-         '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json'}
+         '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webp': 'image/webp'}
 os.makedirs(PTH.LOGS, exist_ok=True)
 CFG = Config()
 D.bind(lambda: CFG.get('lang'))

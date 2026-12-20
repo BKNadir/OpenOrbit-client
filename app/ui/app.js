@@ -54,23 +54,9 @@ async function saveCfg(values) {
 }
 
 function mb(n) { return (n / 1048576).toFixed(0) + ' Mo'; }
-
-function statusCard(p) {
-  if (!p.running && !p.error) return null;
-  const kids = [h('h2', null, p.running ? T('Game') : T('Last attempt'))];
-  if (p.step) kids.push(h('div', null, p.step));
-  if (p.version) kids.push(h('div', { class: 'muted small' }, T('Game client {0}', p.version)));
-  const d = p.download;
-  if (p.running && d && d.running) {
-    const pct = d.total ? Math.floor(100 * d.claimed / d.total) : 0;
-    kids.push(h('div', { class: 'small muted' }, `${mb(d.claimed || 0)} / ${mb(d.total || 0)} (${pct} %)`),
-      h('div', { class: 'bar' }, h('div', { style: `width:${pct}%` })));
-  }
-  if (p.error) kids.push(h('div', { class: 'err' }, p.error));
-  if (p.running) kids.push(h('div', { class: 'row', style: 'margin-top:10px' },
-    h('button', { class: 'danger', onclick: () => api('/api/stop').then(refresh) }, p.playing ? T('Close the game') : T('Stop'))));
-  return h('div', { class: 'card status' + (p.error ? ' error' : '') }, ...kids);
-}
+const fmtN = n => (n == null ? '—' : Number(n).toLocaleString((S.state && S.state.config.lang) || 'fr'));
+const fmtDur = sec => { sec = Math.floor(sec || 0); const hh = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return hh ? `${hh} h ${m} min` : `${m} min`; };
+const crest = c => ['MMO', 'EIC', 'VRU'].includes(c) ? h('img', { class: 'crest', src: `images/company_${c.toLowerCase()}.webp`, alt: c }) : null;
 
 // the sidebar (user request 2026-12-20): In game: Play (this page), then the game's menus of the save being played (menus.py: the
 // OpenOrbit panel's pages from the server, shown in the page; usable while a save is played)
@@ -130,67 +116,112 @@ async function manage(save, rename) {
 }
 
 function serverCard() {
-  const cfg = S.state.config;
+  const cfg = S.state.config, sv = S.server;
   const input = h('input', { class: 'addr', id: 'addr', placeholder: T('Server address (IP or domain name, without port)'),
-    value: (S.server && S.server.address) || cfg.last_server || '', onkeydown: e => { if (e.key === 'Enter') connect(input.value); } });
-  const chips = cfg.servers.map(s => h('span', { class: 'chip', onclick: () => { input.value = s.address; connect(s.address); } },
-    h('b', null, s.name || s.address),
-    h('button', { class: 'x', title: T('Remove'), onclick: e => { e.stopPropagation(); saveCfg({ servers: cfg.servers.filter(x => x.address !== s.address) }); } }, '×')));
-  return h('div', { class: 'card' }, h('h2', null, T('Server')),
+    value: (sv && sv.typed) || cfg.last_server || '', onkeydown: e => { if (e.key === 'Enter') connect(input.value); } });
+  const chips = cfg.servers.map(x => h('span', { class: 'chip', onclick: () => { input.value = x.address; connect(x.address); } },
+    h('b', null, x.name || x.address),
+    h('button', { class: 'x', title: T('Remove'), onclick: e => { e.stopPropagation(); saveCfg({ servers: cfg.servers.filter(y => y.address !== x.address) }); } }, '×')));
+  const info = sv ? h('div', { class: 'row', style: 'margin-top:12px' },
+    h('b', null, sv.info.name || sv.base), h('span', { class: 'tag' }, sv.base),
+    h('span', { class: 'tag ' + (sv.installed ? 'ok' : 'warn') }, sv.installed ? T('Client {0} installed', sv.info.client_version) : T('Client {0} will be downloaded', sv.info.client_version)),
+    h('button', { class: 'ghost', onclick: () => connect(sv.typed || sv.address) }, T('Refresh')),
+    sv.info.login === 'discord' && sv.user ? h('span', { class: 'row account' }, h('span', { class: 'tag ok' }, T('Signed in with Discord: {0}', sv.user.name)),
+      h('button', { class: 'ghost', onclick: logout }, T('Sign out'))) : null) : null;
+  const pw = sv && sv.info.password ? h('div', { class: 'row', style: 'margin-top:10px' },
+    h('input', { id: 'password', type: 'password', placeholder: T('Server password') })) : null;
+  return h('div', { class: 'card server' }, h('h2', null, T('Server')),
     h('div', { class: 'row' }, input, h('button', { onclick: () => connect(input.value), disabled: S.busy }, S.busy ? T('Connecting…') : T('Connect'))),
-    chips.length ? h('div', { class: 'row', style: 'margin-top:10px' }, ...chips) : null,
-    S.error ? h('div', { class: 'err', style: 'margin-top:8px' }, S.error) : null);
+    chips.length ? h('div', { class: 'row', style: 'margin-top:10px' }, ...chips) : null, info, pw,
+    S.error ? h('div', { class: 'err', style: 'margin-top:10px' }, S.error) : null);
+}
+
+// ---- the PLAY hero (the panel's look): the chosen save of the server, its pilot and resources, the PLAY button and the game's progress
+function selected(sv) {
+  const p = S.state.play;
+  if (!sv || !sv.saves.length) return null;
+  if (p.running && p.save) { const s = sv.saves.find(x => x.id === p.save); if (s) return s; }
+  return sv.saves.find(x => x.id === S.sel) || sv.saves[0];
+}
+
+function playCol(sv, s) {
+  const p = S.state.play, discord = sv && sv.info.login === 'discord';
+  const kids = [];
+  if (p.running && p.playing) {
+    kids.push(h('button', { class: 'play-btn running', disabled: true }, '✓ ', T('IN GAME')),
+      h('div', { class: 'play-sub' }, h('button', { class: 'danger', onclick: () => api('/api/stop').then(refresh) }, T('Close the game'))));
+  } else if (p.running) {
+    const d = p.download, pct = d && d.running && d.total ? Math.floor(100 * d.claimed / d.total) : null;
+    kids.push(h('button', { class: 'play-btn busy', disabled: true }, h('span', { class: 'spin' }), T('STARTING')));
+    if (p.step) kids.push(h('div', { class: 'small' }, p.step));
+    if (pct != null) kids.push(h('div', { class: 'bar' }, h('div', { style: `width:${pct}%` })), h('div', { class: 'small muted' }, `${mb(d.claimed || 0)} / ${mb(d.total || 0)} (${pct} %)`));
+    kids.push(h('div', { class: 'play-sub' }, h('button', { class: 'ghost', onclick: () => api('/api/stop').then(refresh) }, T('Stop'))));
+  } else if (discord && !sv.user) {
+    const l = S.state.login[sv.base];
+    kids.push(h('button', { class: 'play-btn discord', disabled: !!(l && l.state), onclick: login }, l && l.state ? T('Waiting for Discord…') : T('Sign in with Discord')),
+      h('div', { class: 'small' }, l && l.state ? T('Finish signing in in your browser.') : T('This server shows each player their own saves.')));
+    if (l && l.error) kids.push(h('div', { class: 'err small' }, l.error));
+  } else {
+    kids.push(h('button', { class: 'play-btn', disabled: !s || s.main || s.open, onclick: () => play(s.id) }, '▶ ', T('PLAY')));
+    if (s && discord) kids.push(h('div', { class: 'play-sub' },
+      h('button', { class: 'ghost', disabled: s.open, onclick: () => manage(s, true) }, T('Rename')),
+      h('button', { class: 'ghost danger-text', disabled: s.open, onclick: () => manage(s, false) }, T('Delete'))));
+    kids.push(h('div', { class: 'small' }, !sv ? T('Connect to a server first.') : !s ? T('No save to play yet.')
+      : s.main ? T('Played on the server') : s.open ? T('This save is already in game.')
+      : sv.installed ? T('Client {0} installed', sv.info.client_version) : T('Client {0} will be downloaded', sv.info.client_version)));
+  }
+  if (p.error && !p.running) kids.push(h('div', { class: 'err small' }, p.error));
+  return h('div', { class: 'play-col' }, ...kids);
+}
+
+function heroCard() {
+  const sv = S.server, s = selected(sv), discord = sv && sv.info.login === 'discord';
+  const canCreate = discord && sv.user && sv.info.create > 0 && sv.saves.length < sv.info.create;
+  let left;
+  if (s) {
+    left = h('div', null,
+      h('div', { class: 'slot-name' }, (sv.info.name || sv.base) + (s.name && s.name !== s.pilot ? ' · ' + s.name : '')),
+      h('div', { class: 'pilot' }, crest(s.company), s.pilot, h('span', { class: 'tag ' + s.company }, s.company), s.clan ? h('span', { class: 'tag' }, '[' + s.clan + ']') : null),
+      h('div', { class: 'meta' }, ...[[T('Level'), s.level], [T('Ship'), s.ship_name], [T('Map'), s.map], [T('Play time'), s.play_sec != null ? fmtDur(s.play_sec) : null]]
+        .filter(([, v]) => v != null && v !== '').map(([k, v]) => h('span', null, k + ' ', h('b', null, v)))),
+      s.credits != null ? h('div', { class: 'stats' }, ...[['cr', T('Credits'), s.credits], ['ur', T('Uridium'), s.uridium], ['hn', T('Honor'), s.honor], ['ep', T('Experience'), s.ep]]
+        .map(([c, k, v]) => h('div', { class: 'stat ' + c }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, fmtN(v))))) : null);
+  } else {
+    const [title, text] = !sv ? [T('Welcome, pilot'), T('Type the address of an OpenOrbit server above and connect.')]
+      : discord && !sv.user ? [T('Sign in to play'), T('Sign in with your Discord account: the server then shows your own saves.')]
+      : canCreate ? [T('Create your pilot'), T('You have no save on this server yet: create your pilot.')]
+      : discord ? [T('No save yet'), T('No save is linked to your Discord account on this server yet: ask its admin.')]
+      : [T('No save yet'), T('This server has no save.')];
+    left = h('div', { class: 'empty' }, h('img', { src: 'images/empty_save.webp', alt: '' }),
+      h('div', null, h('h3', null, title), h('div', { class: 'muted' }, text), canCreate ? h('div', { style: 'margin-top:14px' }, newSaveForm(sv)) : null));
+  }
+  return h('div', { class: 'hero' }, left, playCol(sv, s));
 }
 
 function savesCard() {
   const sv = S.server;
-  if (!sv) return null;
-  const running = S.state.play.running;
-  const v = sv.info.client_version;
-  const head = h('div', { class: 'row' }, h('b', null, sv.info.name || sv.address),
-    h('span', { class: 'tag' }, sv.base),
-    h('span', { class: 'tag ' + (sv.installed ? 'ok' : 'warn') }, sv.installed ? T('Client {0} installed', v) : T('Client {0} will be downloaded', v)),
-    h('button', { class: 'ghost', onclick: () => connect(sv.address) }, T('Refresh')));
-  const discord = sv.info.login === 'discord';
-  const pending = discord && S.state.login[sv.base];
-  const account = !discord ? null : sv.user
-    ? h('div', { class: 'row', style: 'margin-top:10px' }, h('span', { class: 'tag ok' }, T('Signed in with Discord: {0}', sv.user.name)),
-      h('button', { class: 'ghost', onclick: logout }, T('Sign out')))
-    : h('div', { class: 'row', style: 'margin-top:10px' },
-      h('button', { class: 'discord', disabled: !!(pending && pending.state), onclick: login }, pending && pending.state ? T('Waiting for Discord… (see your browser)') : T('Sign in with Discord')),
-      h('span', { class: 'muted small' }, T('This server shows each player their own saves.')),
-      pending && pending.error ? h('div', { class: 'err' }, pending.error) : null);
-  const pw = sv.info.password ? h('div', { class: 'row', style: 'margin-top:10px' },
-    h('input', { id: 'password', type: 'password', placeholder: T('Server password') })) : null;
-  const list = sv.saves.map(s => h('div', { class: 'save' },
-    h('div', { class: 'pilot' }, s.pilot),
-    h('div', { class: 'muted small' }, T('Level {0}', s.level) + ' · ' + s.company + (s.name && s.name !== s.id ? ' · ' + s.name : '')),
-    h('div', { class: 'row' },
-      s.main ? h('span', { class: 'tag warn' }, T('Played on the server')) : null,
-      s.open ? h('span', { class: 'tag ok' }, T('In game')) : null),
-    h('div', { class: 'row' }, h('button', { disabled: running || s.main || s.open, onclick: () => play(s.id) }, T('Play')),
-      discord ? h('button', { class: 'ghost', disabled: running || s.open, onclick: () => manage(s, true) }, T('Rename')) : null,
-      discord ? h('button', { class: 'ghost danger-text', disabled: running || s.open, onclick: () => manage(s, false) }, T('Delete')) : null)));
-  const canCreate = discord && sv.user && sv.info.create > 0;
-  const empty = discord && !sv.user ? T('Sign in to see your saves.')
-    : canCreate ? T('You have no save on this server yet: create your pilot.')
-    : discord ? T('No save is linked to your Discord account on this server yet: ask its admin.') : T('This server has no save.');
-  // a new save of the player's (the server's remote_gateway.create: linked to their Discord account, at most info.create per account)
-  const create = canCreate && sv.saves.length < sv.info.create ? newSaveForm(sv) : null;
-  return h('div', { class: 'card' }, h('h2', null, T('Saves on the server')), head, account, pw,
-    list.length ? h('div', { class: 'saves' }, ...list) : h('p', { class: 'muted' }, empty), create);
+  if (!sv || !sv.saves.length) return null;
+  const s = selected(sv), running = S.state.play.running;
+  const canCreate = sv.info.login === 'discord' && sv.user && sv.info.create > 0 && sv.saves.length < sv.info.create;
+  const items = sv.saves.map(x => h('div', { class: 'save' + (s && x.id === s.id ? ' on' : ''), onclick: () => { if (!running) { S.sel = x.id; render(); } } },
+    crest(x.company) || h('span'),
+    h('div', null, h('div', { class: 'pilot' }, x.pilot), h('div', { class: 'muted small' }, [T('Level {0}', x.level), x.ship_name, x.name !== x.pilot ? x.name : null].filter(Boolean).join(' · '))),
+    x.open ? h('span', { class: 'tag ok' }, T('In game')) : x.main ? h('span', { class: 'tag warn' }, T('Played on the server')) : h('span')));
+  if (canCreate) items.push(S.creating ? h('div', { class: 'save new', style: 'cursor:default;text-align:left' }, newSaveForm(sv))
+    : h('div', { class: 'save new', onclick: () => { S.creating = true; render(); } }, '+ ' + T('New save')));
+  return h('div', { class: 'card' }, h('h2', null, T('Your saves on this server')), h('div', { class: 'saves' }, ...items));
 }
 
 const COMPANIES = [[1, 'MMO'], [2, 'EIC'], [3, 'VRU']];
 function newSaveForm(sv) {
-  const pilot = h('input', { placeholder: T('Pilot name'), maxlength: 20, style: 'max-width:220px' });
+  const pilot = h('input', { id: 'newpilot', placeholder: T('Pilot name'), maxlength: 20, style: 'max-width:220px' });
   let company = 1;
   const seg = h('div', { class: 'seg' }, ...COMPANIES.map(([id, name]) =>
     h('button', { class: id === company ? 'on' : '', onclick: e => { company = id; seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, name)));
   const go = async () => {
     const name = pilot.value.trim();
     if (!name) { pilot.focus(); return; }
-    try { S.server = await api('/api/create', { address: sv.address, typed: sv.typed, pilot: name, company }); S.error = null; }
+    try { S.server = await api('/api/create', { address: sv.address, typed: sv.typed, pilot: name, company }); S.error = null; S.creating = false; }
     catch (e) { S.error = e.message; }
     render();
   };
@@ -244,9 +275,11 @@ function render() {
   const app = document.getElementById('app');
   const focus = document.activeElement && document.activeElement.id;
   const keep = {};
-  for (const id of ['addr', 'password']) { const e = document.getElementById(id); if (e) keep[id] = e.value; }
+  for (const id of ['addr', 'password', 'newpilot']) { const e = document.getElementById(id); if (e) keep[id] = e.value; }
   renderSide();
-  app.replaceChildren(...[statusCard(S.state.play), serverCard(), savesCard(), h('div', { class: 'grid2' }, settingsCard(), clientsCard())].filter(Boolean));
+  const head = h('div', { class: 'page-head' }, h('div', { class: 'eyebrow' }, '// OPENORBIT'), h('h1', null, T('Play')),
+    h('p', null, T('Connect to a server, choose your pilot and play.')));
+  app.replaceChildren(head, h('div', { class: 'wrap' }, ...[serverCard(), heroCard(), savesCard(), h('div', { class: 'grid2' }, settingsCard(), clientsCard())].filter(Boolean)));
   for (const [id, v] of Object.entries(keep)) { const e = document.getElementById(id); if (e) e.value = v; }
   if (focus) { const e = document.getElementById(focus); if (e) e.focus(); }
 }
