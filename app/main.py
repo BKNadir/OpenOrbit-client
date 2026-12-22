@@ -257,17 +257,52 @@ def browser():
     return next((c for c in cands if c and os.path.isfile(c)), None)
 
 
+def firefox():
+    """Firefox, when Edge/Chrome/Chromium are missing: a profile of its own hides all of Firefox's chrome (userChrome.css), giving an app window."""
+    return shutil.which('firefox') or next((p for p in ('/usr/bin/firefox', '/usr/local/bin/firefox') if os.path.isfile(p)), None)
+
+
+FIREFOX_FILES = {
+    'user.js': 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n'
+               'user_pref("browser.shell.checkDefaultBrowser", false);\n'
+               'user_pref("browser.aboutwelcome.enabled", false);\n'
+               'user_pref("browser.startup.page", 0);\n'
+               'user_pref("browser.tabs.warnOnClose", false);\n'
+               'user_pref("browser.sessionstore.resume_from_crash", false);\n'
+               'user_pref("datareporting.policy.dataSubmissionEnabled", false);\n'
+               'user_pref("browser.startup.homepage_override.mstone", "ignore");\n',
+    os.path.join('chrome', 'userChrome.css'):
+        '/* App window: no tabs, no address bar, no titlebar. */\n'
+        '#titlebar, #TabsToolbar, #nav-bar, #PersonalToolbar, #sidebar-box, #sidebar-splitter, #sidebar-main { display: none !important; }\n'
+        '#navigator-toolbox { display: none !important; border: none !important; }\n',
+}
+
+
+def open_firefox(url, ff):
+    profile = os.path.join(PTH.DATA, 'browser-firefox')
+    for name, text in FIREFOX_FILES.items():
+        p = os.path.join(profile, name)
+        if not os.path.isfile(p):                       # written once: the player may edit these files afterwards
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, 'w', encoding='utf8') as fh:
+                fh.write(text)
+    return subprocess.Popen([ff, '--profile', profile, '--new-instance', url])
+
+
 def open_window(url):
     b = browser()
-    if not b:
-        import webbrowser
-        webbrowser.open(url)
-        return None
-    profile = os.path.join(PTH.DATA, 'browser')
-    os.makedirs(profile, exist_ok=True)
-    return subprocess.Popen([b, '--app=%s' % url, '--user-data-dir=%s' % profile, '--window-size=1100,760', '--no-first-run',
-                             '--no-default-browser-check', '--disable-features=Translate,msEdgeSidebarV2', '--disable-background-mode',
-                             '--disable-sync'])
+    if b:
+        profile = os.path.join(PTH.DATA, 'browser')
+        os.makedirs(profile, exist_ok=True)
+        return subprocess.Popen([b, '--app=%s' % url, '--user-data-dir=%s' % profile, '--window-size=1100,760', '--no-first-run',
+                                 '--no-default-browser-check', '--disable-features=Translate,msEdgeSidebarV2', '--disable-background-mode',
+                                 '--disable-sync'])
+    ff = firefox()
+    if ff and os.name != 'nt':                          # Windows has no Firefox app-window fallback needed: Edge is always there
+        return open_firefox(url, ff)
+    import webbrowser
+    webbrowser.open(url)
+    return None
 
 
 def main():
