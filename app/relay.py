@@ -6,7 +6,7 @@ HTTPS (its remote gateway, server/remote_gateway.py of BKNadir/openorbit-patch).
   127.0.0.1:7771        chat  -> WebSocket <server>/ws/chat
 The server's web login gives the game 127.0.0.1:8081 and :7771 as the game and chat addresses (maps.php), which are this relay.
 """
-import os, socket, threading
+import errno, os, socket, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import URLError
 
@@ -74,16 +74,22 @@ class Relay:
 
     def busy(self):
         """Local ports already taken (a local OpenOrbit panel or another client) -> [port]."""
-        out = []
+        out, denied = [], []
         for p in self.ports.values():
             s = socket.socket()
             _reuse(s)
             try:
                 s.bind((self.address, p))
-            except OSError:
-                out.append(p)
+            except OSError as e:
+                if os.name != 'nt' and e.errno in (errno.EACCES, errno.EPERM):
+                    denied.append(p)             # Linux: port 80 is privileged, not occupied
+                else:
+                    out.append(p)
             finally:
                 s.close()
+        if denied:
+            raise RelayError(_('Ports below 1024 are closed to this user: %s (on Linux: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80).',
+                               ', '.join(map(str, denied))))
         return out
 
     def start(self):
@@ -100,6 +106,7 @@ class Relay:
             _reuse(ls)
             ls.bind((self.address, self.ports[kind]))
             ls.listen(8)
+            ls.settimeout(0.5)                # so stop() ends the accept thread (closing a socket from another thread does not wake accept on Linux)
             self.listeners.append(ls)
             threading.Thread(target=self._accept, args=(ls, kind), daemon=True).start()
         self.log('relay: %s -> %s' % (', '.join('%s:%d' % (k, p) for k, p in self.ports.items()), self.server.base))
@@ -108,6 +115,8 @@ class Relay:
         while not self.stopping.is_set():
             try:
                 c, _ = ls.accept()
+            except socket.timeout:
+                continue
             except OSError:
                 return
             threading.Thread(target=self._tunnel, args=(c, kind), daemon=True).start()

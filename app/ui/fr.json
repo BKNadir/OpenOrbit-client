@@ -37,6 +37,7 @@
 "Last attempt": "Dernière tentative",
 "Level {0}": "Niveau {0}",
 "Local ports in use: %s (close the OpenOrbit panel or another client).": "Ports locaux occupés : %s (fermez le panneau OpenOrbit ou un autre client).",
+"Ports below 1024 are closed to this user: %s (on Linux: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80).": "Ports < 1024 interdits à cet utilisateur : %s (sous Linux : sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80).",
 "Monitor": "Affichage",
 "Neither Wine nor Proton was found: install a Proton version in Steam (Library > Tools) or install Wine (e.g. sudo apt install wine).": "Ni Wine ni Proton n'ont été trouvés : installez une version de Proton dans Steam (Bibliothèque > Outils) ou installez Wine (ex. sudo apt install wine).",
 "No OpenOrbit server answered at this address. Is Remote access on in the server's panel (Client page) and the game started?": "Aucun serveur OpenOrbit n'a répondu à cette adresse. L'accès à distance est-il activé dans le panneau du serveur (page Client) et le jeu lancé ?",
